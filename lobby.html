@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roomscape · LAN Lobby</title>
+  <link rel="stylesheet" href="lobby.css">
+  <script src="lan-client.js" defer></script>
+  <script src="lobby.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="lobby.html"><span class="brand-mark" aria-hidden="true">⌂</span> Roomscape</a>
+    <a class="solo-link" href="index.html">Solo practice <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="workspace">
+    <div class="intro">
+      <h1>LAN lobby</h1>
+      <p>Connect to the same Wi-Fi or hotspot, then create a room or join a friend.</p>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="entry" id="entry">
+      <div class="identity">
+        <label for="player-name">Your name</label>
+        <input id="player-name" name="name" autocomplete="nickname" maxlength="20" required placeholder="Enter a display name">
+      </div>
+      <div class="columns">
+        <form id="host-form">
+          <h2>Host a room</h2>
+          <p>Share your invite link with friends on the same network.</p>
+          <label class="check"><input id="approval" type="checkbox"> Approve players before they join</label>
+          <button class="primary" type="submit">Create room <span aria-hidden="true">→</span></button>
+        </form>
+        <form id="join-form">
+          <h2>Join a room</h2>
+          <p>Enter the code your host shared with you.</p>
+          <label class="visually-hidden" for="room-input">Room code</label>
+          <input class="code-input" id="room-input" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" minlength="6" placeholder="Room code">
+          <button type="submit">Join room <span aria-hidden="true">→</span></button>
+        </form>
+      </div>
+    </div>
+    <section id="room" class="room columns" aria-label="Room" hidden>
+      <div>
+        <div class="section-heading"><h2>Players</h2><span id="player-count"></span></div>
+        <ul class="roster" id="roster"></ul>
+        <p id="room-status" role="status"></p>
+      </div>
+      <div class="invite">
+        <label for="room-code">Room code</label>
+        <output id="room-code"></output>
+        <label for="invite-link">Invite link</label>
+        <div class="copy-row">
+          <input id="invite-link" type="url" readonly>
+          <button id="copy-link" type="button">Copy</button>
+        </div>
+        <div class="room-actions">
+          <button id="start" class="primary" type="button">Start game <span aria-hidden="true">→</span></button>
+          <button id="enter" class="primary" type="button">Enter house <span aria-hidden="true">→</span></button>
+          <button id="leave" class="leave" type="button">Leave room</button>
+        </div>
+      </div>
+    </section>
+    <footer>Free roam <span aria-hidden="true">·</span> Up to 8 players</footer>
+  </main>
+</body>
+</html>

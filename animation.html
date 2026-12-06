@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f4f4ef" />
+  <title>Sprite Sheet Editor · Roomscape</title>
+  <link rel="stylesheet" href="motion-editor.css" />
+  <script src="motion-editor.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="Back to game map">
+        <span class="brand-mark">⌂</span><span>ROOMSCAPE</span><span class="brand-separator">/</span><span class="brand-context">Motion lab</span>
+      </a>
+      <div class="top-actions">
+        <span class="save-state" id="save-state" role="status">No sheet loaded</span>
+        <a class="button button-quiet" href="walk-preview.html">Run animation</a>
+        <button class="button button-quiet" id="open-project" type="button">Open project</button>
+        <button class="button button-quiet" id="export-project" type="button" disabled>Export project</button>
+        <button class="button button-primary" id="save-local" type="button" disabled>Save locally</button>
+      </div>
+      <input id="project-file" class="hidden-input" type="file" accept="application/json,.json" />
+    </header>
+
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Animation study · frame editor</p>
+          <h1>Sprite sheet</h1>
+          <p class="intro">Mark each pose in the order you want it to play. Crop coordinates stay in source-image pixels.</p>
+        </div>
+        <label class="button button-primary load-button" for="sheet-file">Load sprite sheet</label>
+        <input id="sheet-file" class="hidden-input" type="file" accept="image/*" />
+      </section>
+
+      <section class="workspace" aria-label="Sprite sheet editor">
+        <div class="main-column">
+          <section class="panel sheet-panel" aria-label="Sprite sheet crop workspace">
+            <div class="panel-toolbar">
+              <div class="sheet-meta">
+                <span class="panel-title">Source sheet</span>
+                <span class="file-label" id="sheet-meta">No image · load a PNG or WebP</span>
+              </div>
+              <div class="zoom-controls" aria-label="Sheet zoom controls">
+                <button class="small-button" id="zoom-out" type="button" aria-label="Zoom out" disabled>−</button>
+                <output id="zoom-readout">100%</output>
+                <button class="small-button" id="zoom-in" type="button" aria-label="Zoom in" disabled>+</button>
+                <button class="small-button fit-button" id="zoom-fit" type="button" disabled>Fit</button>
+              </div>
+            </div>
+            <div class="sheet-viewport" id="sheet-viewport">
+              <div class="empty-state" id="empty-state">
+                <div class="upload-symbol">＋</div>
+                <strong>Drop a sprite sheet here</strong>
+                <span>Then drag around each pose to create a frame box.</span>
+                <label class="button button-quiet empty-load" for="sheet-file">Choose image</label>
+              </div>
+              <div class="sheet-surface" id="sheet-surface" hidden>
+                <img id="sheet-image" alt="Uploaded sprite sheet" draggable="false" />
+                <svg id="frame-overlay" aria-label="Frame selection overlay" role="application"></svg>
+              </div>
+            </div>
+            <div class="sheet-footer">
+              <span id="sheet-help">Frame boxes can be moved and resized. Use the fields for exact pixel values.</span>
+              <span class="key-hint"><kbd>Esc</kbd> cancel draw <kbd>Delete</kbd> remove selected</span>
+            </div>
+          </section>
+
+          <section class="panel sequence-panel" aria-label="Frame sequence and playback">
+            <div class="sequence-heading">
+              <div><p class="section-label">Playback order</p><h2>Frame sequence <span class="frame-count" id="frame-count">0</span></h2></div>
+              <div class="fps-control"><label for="fps">Speed</label><input id="fps" type="range" min="1" max="24" value="8" /><output id="fps-value">8 fps</output></div>
+            </div>
+            <div class="frame-list" id="frame-list"><span class="sequence-empty">Your boxes will appear here in playback order.</span></div>
+            <div class="transport">
+              <button class="small-button" id="previous-frame" type="button" aria-label="Previous frame" disabled>‹</button>
+              <button class="button play-button" id="play-animation" type="button" disabled>▶ Preview</button>
+              <button class="small-button" id="next-frame" type="button" aria-label="Next frame" disabled>›</button>
+              <span class="transport-note">Reorder with the arrows on each frame</span>
+            </div>
+          </section>
+        </div>
+
+        <aside class="inspector-column" aria-label="Selected frame settings">
+          <section class="panel inspector-panel">
+            <div class="inspector-heading">
+              <p class="section-label">Selected frame</p>
+              <div class="selection-title"><strong id="selected-number">—</strong><span id="selected-size">No crop selected</span></div>
+            </div>
+            <div class="no-selection" id="no-selection">Load a sheet, then drag a box around a pose.</div>
+            <div class="frame-fields" id="frame-fields" hidden>
+              <label class="field-label" for="frame-name">Label</label>
+              <input class="text-field" id="frame-name" type="text" maxlength="40" placeholder="e.g. walk-left-1" />
+              <div class="numeric-grid">
+                <label class="field-label">X <input id="frame-x" type="number" min="0" step="1" /></label>
+                <label class="field-label">Y <input id="frame-y" type="number" min="0" step="1" /></label>
+                <label class="field-label">Width <input id="frame-w" type="number" min="1" step="1" /></label>
+                <label class="field-label">Height <input id="frame-h" type="number" min="1" step="1" /></label>
+              </div>
+              <div class="dimension-readout" id="dimension-readout">0 × 0 px</div>
+              <div class="frame-actions">
+                <button class="small-button" id="move-up" type="button" title="Move earlier in sequence">↑ Earlier</button>
+                <button class="small-button" id="move-down" type="button" title="Move later in sequence">↓ Later</button>
+                <button class="small-button delete-button" id="delete-frame" type="button">Delete</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel preview-panel" aria-label="Animation preview">
+            <div class="preview-heading"><div><p class="section-label">Live preview</p><h2>Motion</h2></div><span class="preview-indicator" id="preview-indicator">Idle</span></div>
+            <div class="preview-stage"><canvas id="preview-canvas" width="320" height="250"></canvas></div>
+            <p class="preview-note" id="preview-note">Add at least one frame to preview the animation.</p>
+          </section>
+
+          <section class="local-note"><span class="local-icon">⌑</span><p><strong>Stored on this device</strong><br />Save keeps the sheet and frame sequence in this browser. Export a project file for a portable backup.</p></section>
+        </aside>
+      </section>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
