@@ -1,6 +1,24 @@
 globalThis.RoomscapeLanGame = (() => {
   const interval = 85;
 
+  // The atlas is 128 units tall. The raised hands are at y=12 and
+  // the horizontal torso extends about 16 units below its centre.
+  const carryOrigin = .51;
+  const carryHeight = 1.06;
+  function startLift(x, y, height) {
+    return { x, y: y - height * (1 - carryOrigin), start: performance.now() };
+  }
+
+  function drawLift(sprite, lift, x, y, height, flipped, now) {
+    const t = Math.min(1, Math.max(0, (now - lift.start) / 260));
+    const blend = t * t * (3 - 2 * t);
+    const direction = flipped ? -1 : 1;
+    sprite.setOrigin(.5, carryOrigin).setFlipX(!flipped)
+      .setPosition(x + lift.x * (1 - blend) + direction * height * .04 * blend,
+        y + lift.y * (1 - blend) - height * carryHeight * blend)
+      .setAngle(RoomscapeExplorer.struggleAngle(now - lift.start) * direction * blend);
+  }
+
   async function connect() {
     const lan = RoomscapeLan;
     if (!lan.hasSession()) {
@@ -50,6 +68,43 @@ globalThis.RoomscapeLanGame = (() => {
       return peers.get(id)?.target;
     }
 
+    // Keep a missed swing light. Add the impact on a fresh hit snapshot.
+    function expectStrike(id, sound) {
+      const peer = peers.get(id);
+      if (peer) peer.strike = { sound, until: performance.now() + 420 };
+    }
+
+    function renderedPlayers() {
+      return peers.values();
+    }
+
+    function renderedPose(id) {
+      return peers.get(id);
+    }
+
+    function advancePeers(delta) {
+      for (const peer of peers.values()) {
+        if (peer.moveRemaining <= 0) continue;
+        const elapsed = Math.min(delta, peer.moveRemaining);
+        const progress = elapsed / peer.moveRemaining;
+        const { target } = peer;
+        peer.x += (target.x - peer.x) * progress;
+        peer.y += (target.y - peer.y) * progress;
+        peer.jump += (target.jump - peer.jump) * progress;
+        peer.moveRemaining -= elapsed;
+      }
+    }
+
+    function playerAt(point) {
+      let front;
+      for (const peer of peers.values()) {
+        const state = peer.target.combat;
+        if (!state?.health || state.heldBy || !peer.image.visible || !peer.image.getBounds().contains(point.x, point.y)) continue;
+        if (!front || peer.image.depth > front.image.depth) front = peer;
+      }
+      return front?.target;
+    }
+
     function nearest(from, range, check) {
       let target = null, best = range;
       for (const { target: pose } of peers.values()) {
@@ -72,11 +127,12 @@ globalThis.RoomscapeLanGame = (() => {
       return true;
     }
 
-    function attach(scene, art, width, height, depthAt, onCombat) {
+    function attach(scene, art, width, height, depthAt, onCombat, onProps) {
       const effects = new Map();
       const idle = `walk:${art.idleFrame}`;
       const frames = art.runFrames || art.walkFrames;
       const fps = art.runFps || art.walkFps;
+      const labelGap = height * (carryHeight + .24) + 4;
       let pending = false, nextSync = 0, lastSuccess = 0, warning = false;
 
       function removePeer(peer) {
@@ -87,13 +143,19 @@ globalThis.RoomscapeLanGame = (() => {
 
       function apply(players) {
         const ids = new Set(players.map(peer => peer.id));
+        const received = performance.now();
         for (const [id, peer] of peers) {
           if (ids.has(id)) continue;
           removePeer(peer);
           peers.delete(id);
         }
         for (const pose of players) {
+          const fighter = RoomscapeCast.find(pose.fighter);
           let peer = peers.get(pose.id);
+          if (peer && peer.fighter !== fighter.id) {
+            removePeer(peer);
+            peer = null;
+          }
           if (!peer) {
             const color = lan.colors[pose.slot];
             const image = scene.add.image(pose.x, pose.y - pose.jump, "walk-atlas", idle)
@@ -102,14 +164,26 @@ globalThis.RoomscapeLanGame = (() => {
               fontFamily: "system-ui", fontSize: "11px", fontStyle: "bold",
               color: `#${color.toString(16)}`, stroke: "#211d2a", strokeThickness: 3
             }).setOrigin(.5, 1).setDepth(10002);
-            peer = { image, label, color, x: pose.x, y: pose.y, jump: pose.jump, renderers: {} };
+            peer = { image, label, fighter: fighter.id, texture: fighter.id === "max" ? "walk-atlas" : RoomscapeCast.texture(scene, fighter.id), x: pose.x, y: pose.y, jump: pose.jump, received, moveRemaining: 0, renderers: {} };
             peers.set(pose.id, peer);
+          } else {
+            peer.moveRemaining = Math.max(interval, Math.min(3 * interval, received - peer.received));
+          }
+          const reaction = pose.combat?.reaction;
+          if (peer.strike && reaction?.id !== peer.target?.combat?.reaction?.id
+            && (reaction?.kind === "hit" || reaction?.kind === "down")) {
+            if (received <= peer.strike.until && reaction.age < 350) RoomscapeAudio.play(...peer.strike.sound);
+            peer.strike = null;
+          }
+          if (reaction?.kind === "hit" && reaction.id !== peer.target?.combat?.reaction?.id) {
+            // Start once, then animate between packets without rewinding.
+            peer.hitStart = received - (pose.running || !peer.target ? reaction.age : Math.max(0, reaction.age - interval));
           }
           peer.target = pose;
           const hp = pose.combat?.health ?? 100;
           const name = `${pose.name} · ${hp} HP`;
           if (name !== peer.label.text) peer.label.setText(name);
-          peer.received = performance.now();
+          peer.received = received;
         }
         const count = players.length + 1;
         const text = `${count} in house`;
@@ -131,6 +205,7 @@ globalThis.RoomscapeLanGame = (() => {
           if (!effect) {
             const sprite = scene.add.image(zone.x, zone.y, texture);
             if (zone.kind === "pod") sprite.setTint(0xd8c3fa);
+            if (zone.kind === "protection" && zone.age < 300) RoomscapeAudio.play("corner-pop", .85);
             effect = { sprite };
             effects.set(zone.id, effect);
           }
@@ -150,7 +225,9 @@ globalThis.RoomscapeLanGame = (() => {
             .setDisplaySize(113 * growth * (1 + Math.sin(age * .0023) * .026), 70 * growth)
             .setDepth(10000.6).setAlpha(.69 * Math.min(1, age / 230, Math.max(0, zone.duration - age) / 600));
         } else if (zone.kind === "protection") {
-          sprite.setPosition(x, y - height * .4).setDisplaySize(84, 64).setDepth(10004)
+          const pulse = 1 + .09 * Math.sin(t * Math.PI * 9);
+          sprite.setPosition(x + Math.sin(t * 36) * 4, y - height * .44)
+            .setDisplaySize(93 * pulse, 68 * pulse).setAngle(Math.sin(t * 38) * 8).setDepth(10004)
             .setAlpha(Math.min(1, age / 130, Math.max(0, zone.duration - age) / 160));
         } else if (zone.kind === "pot") {
           sprite.setPosition(x + (zone.endX - x) * t, y + (zone.endY - y) * t - 26 - 50 * t * (1 - t))
@@ -178,7 +255,8 @@ globalThis.RoomscapeLanGame = (() => {
           while (events.length && events[0].seq <= data.ack) events.shift();
           // The local renderer already draws the sender's own effects and props.
           applyEffects((data.effects || []).filter(effect => effect.owner !== id || effect.kind === "protection"));
-          if (data.combat) onCombat(data.combat);
+          if (data.combat) onCombat(data.combat, data.struggle);
+          if (data.props) onProps(data.props);
         } catch (error) {
           if (!active) return;
           if ([401, 403, 409].includes(error.status)) {
@@ -192,7 +270,7 @@ globalThis.RoomscapeLanGame = (() => {
         }
       }
 
-      return (now, delta, pose) => {
+      return (now, pose) => {
         if (warning && now - lastSuccess > 3500 && status.textContent !== "Reconnecting…") {
           apply([]);
           applyEffects([]);
@@ -202,29 +280,69 @@ globalThis.RoomscapeLanGame = (() => {
           nextSync = now + interval;
           synchronize(pose);
         }
-        const ease = 1 - Math.exp(-Math.min(delta, 90) / 55);
         for (const effect of effects.values()) drawEffect(effect, now);
         for (const peer of peers.values()) {
           const { image, label, target } = peer;
-          peer.x += (target.x - peer.x) * ease;
-          peer.y += (target.y - peer.y) * ease;
-          peer.jump += (target.jump - peer.jump) * ease;
-          const holder = target.combat?.heldBy && peers.get(target.combat.heldBy);
-          const heldByYou = target.combat?.heldBy === id;
-          const x = heldByYou ? pose.x : holder?.x ?? peer.x;
-          const y = heldByYou ? pose.y - 50 : holder ? holder.y - 50 : peer.y - peer.jump;
           const state = target.combat;
+          const holder = state?.heldBy === id ? pose : renderedPose(state?.heldBy);
+          const { x, y: groundY, jump } = holder || peer;
+          const y = groundY - jump;
           const reactionAge = state?.reaction ? state.reaction.age + Math.max(0, now - peer.received) : Infinity;
           const flash = reactionAge < 180 && (state.reaction.kind === "hit" || state.reaction.kind === "down");
-          image.setPosition(x, y).setDepth(depthAt(peer.y)).setFlipX(target.flip)
-            .setAngle(state?.heldBy ? 86 : 0)
-            .setTint(flash ? 0xffa077 : state?.shield ? 0xbdedff : peer.color);
+          const flight = RoomscapeExplorer.throwFlight;
+          const reaction = state?.reaction;
+          if (peer.lift && !state?.heldBy && reaction?.kind === "throw" && reaction.landing) {
+            // Animate from the last visible grip instead of waiting for the
+            // passenger's next position packet. Keep interpolation running underneath.
+            peer.toss = { start: now, x: image.x, y: image.y + height * carryHeight,
+              angle: image.angle, landing: reaction.landing, id: reaction.id };
+            peer.lift = null;
+          }
+          if (peer.toss && (state?.heldBy || reaction?.id !== peer.toss.id ||
+              now - peer.toss.start >= (flight.duration + flight.rebound) * 1000)) peer.toss = null;
+          const toss = peer.toss;
+          const age = toss ? (now - toss.start) / 1000 : Infinity;
+          const airborne = age < flight.duration;
+          if (toss) {
+            if (airborne) {
+              const t = age / flight.duration;
+              flight.draw(image, height, toss.x + (toss.landing.x - toss.x) * t,
+                toss.y + (toss.landing.y - toss.y) * t, height * carryHeight, toss.angle, t);
+            } else {
+              const elapsed = age - flight.duration;
+              const blend = elapsed / flight.rebound;
+              image.setOrigin(.5, 1).setAngle(0)
+                .setPosition(toss.landing.x + (x - toss.landing.x) * blend,
+                  toss.landing.y + (y - toss.landing.y) * blend - flight.bounce(elapsed, height));
+              if (!toss.landed) {
+                toss.landed = true;
+                RoomscapeAudio.play("spring", .32, 1.32);
+              }
+            }
+          } else if (state?.heldBy) {
+            if (!peer.lift) peer.lift = startLift(image.x - x, image.y - y, height);
+            drawLift(image, peer.lift, x, y, height, Boolean(holder?.target?.flip ?? holder?.flip), now);
+          } else {
+            if (peer.lift || image.originY !== 1) {
+              peer.lift = null;
+              image.setOrigin(.5, 1).setAngle(0);
+            }
+            image.setPosition(x, y).setFlipX(target.flip).setAngle(0);
+          }
+          image.setDepth(airborne ? 10003 : depthAt(groundY) + (holder ? -.1 : 0))
+            .setTint(flash ? 0xffa077 : state?.shield ? 0xbdedff : 0xffffff);
           const step = Math.floor(now * fps / 1000);
           const action = !state?.heldBy && target.action && RoomscapeExplorer.actions[target.action];
+          const hitTime = reaction?.kind === "hit" && !holder && !toss
+            ? Math.max(0, now - peer.hitStart) / (RoomscapeExplorer.recoil.duration * 1000) : Infinity;
+          if (hitTime < 1) {
+            RoomscapeExplorer.recoil.apply(image, hitTime, reaction.dx, height, target.running || action);
+          }
           const slip = state?.reaction?.kind === "slip" && reactionAge < 1120;
-          let texture = "walk-atlas", drawWidth = width;
+          let texture = peer.texture, drawWidth = width;
           let frame = target.running && frames?.length ? `walk:${frames[step % frames.length]}` : idle;
-          if (state?.heldBy) frame = `walk:${art.liftedDummyFrame}`;
+          if (state?.heldBy) frame = `walk:${RoomscapeExplorer.struggleFrame(art, now - peer.lift.start)}`;
+          else if (airborne) frame = `walk:${art.liftedDummyFrame}`;
           else if (state?.health === 0 || slip) {
             const index = Math.floor(art.slipFrames.length * (slip ? Math.min(.99, reactionAge / 1120) : .55));
             frame = `walk:${art.slipFrames[index]}`;
@@ -236,7 +354,7 @@ globalThis.RoomscapeLanGame = (() => {
             const reach = extended ? 124 / height : 0;
             let render = peer.renderers[mode];
             if (!render) {
-              const painter = RoomscapeExplorer.createActionRenderer(reach);
+              const painter = RoomscapeCast.artist(peer.fighter).createActionRenderer(reach);
               const key = `lan-${target.id}-${mode}`;
               render = peer.renderers[mode] = { painter, key, texture: scene.textures.addCanvas(key, painter.canvas), sample: -1 };
             }
@@ -250,16 +368,22 @@ globalThis.RoomscapeLanGame = (() => {
             texture = render.key;
             drawWidth = render.painter.canvas.width / render.painter.canvas.height * height;
             frame = "__BASE";
+          } else if (hitTime < 1 && !target.running && !target.carrying) {
+            frame = `walk:${RoomscapeExplorer.recoil.frame(art, hitTime)}`;
           } else if (target.carrying) {
             frame = `walk:${target.running ? art.carryRunFrames[step % art.carryRunFrames.length] : art.carryIdleFrame}`;
           }
           if (image.texture.key !== texture || image.frame.name !== frame) image.setTexture(texture, frame).setDisplaySize(drawWidth, height);
-          label.setPosition(x, y - height - 4);
+          // A spectator sees both names. Stack them above the lifted body.
+          const secondRow = state?.heldBy && state.heldBy !== id ? label.height + 2 : 0;
+          label.setVisible(!airborne);
+          if (toss) label.setPosition(image.x, image.y - height - 4);
+          else label.setPosition(x, y - (state?.hand || state?.heldBy ? labelGap : height + 4) - secondRow);
         }
       };
     }
-    return { slot, attach, queue, playerPose, nearest, canMove };
+    return { id, slot, attach, queue, playerPose, renderedPose, renderedPlayers, advancePeers, playerAt, expectStrike, nearest, canMove };
   }
 
-  return { connect, requested: new URLSearchParams(location.search).has("lan") };
+  return { connect, startLift, drawLift, requested: new URLSearchParams(location.search).has("lan") };
 })();

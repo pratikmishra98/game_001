@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#343640" />
+  <link rel="manifest" href="roomscape.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Roomscape">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Roomscape · Play</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+    html, body { touch-action: none; }
+    body { min-height: 100svh; background: #343640; }
+    main, #game-container, button, .lan-nav a, .designer-link { touch-action: none; }
+    main { width: 100vw; height: 100svh; height: 100dvh; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at center, #4c4d57 0, #343640 72%); }
+    main > svg { display: block; width: 100%; height: 100%; touch-action: none; }
+    #game-container canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+    @media (max-aspect-ratio: 4/5) {
+      main { background: radial-gradient(ellipse at center, #4b4c56 0, #343640 76%); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #room { animation: reveal .45s ease-out both; transform-origin: center; }
+      @keyframes reveal { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: scale(1); } }
+    }
+    .touch-controls { position: fixed; z-index: 5; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); display: block; width: clamp(92px, 34vw, 124px); aspect-ratio: 1; padding: 0; border: 0; background: transparent; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .stick-base { position: absolute; inset: 0; display: grid; place-items: center; border: 2px solid #a9b9cf80; border-radius: 50%; background: #252736c9; box-shadow: inset 0 0 0 4px #18202a70, 0 4px 0 #19162280; }
+    .stick-base::before { content: ""; position: absolute; inset: 13%; border: 1px solid #c9d4e642; border-radius: 50%; }
+    .stick-knob { width: 48px; height: 48px; border: 1px solid #e2edff; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #f1f6ff, #b9c9e1 74%); box-shadow: inset 0 -3px #7b91ae70, 0 3px 8px #10121e90; transform: translate(0,0); }
+    .touch-controls:focus-visible .stick-base { outline: 3px solid rgba(255,255,255,.72); outline-offset: 3px; }
+    .character-actions { position: fixed; z-index: 7; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, calc(env(safe-area-inset-bottom) + 8px)); display: grid; width: min(151px, calc(53vw - 18px)); grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr); align-items: end; justify-items: center; gap: 11px; }
+    .character-action, .move-option { border: 1px solid #7a7287; background: #292634; color: #f3ebff; cursor: pointer; }
+    .character-action { display: grid; place-items: center; width: min(100%, 58px); aspect-ratio: 1; min-height: 48px; padding: 0; border-radius: 50%; background: linear-gradient(#454255, #282434 80%); box-shadow: inset 0 0 0 3px #a59bb229, inset 0 1px 0 #d5ccdf6b, 0 4px 0 #1b1725, 0 6px 8px #19162250; }
+    .character-actions[hidden], .character-actions [hidden] { display: none; }
+    .controller-icon { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .jump-action { color: #c2e9ff; }
+    .gadget-action { position: absolute; bottom: calc(100% + 10px); right: 0; width: 48px; border-color: #bcadcf; color: #f2d6ff; }
+    .potty-action { position: absolute; bottom: calc(100% + 10px); right: 60px; width: 78px; aspect-ratio: auto; min-height: 48px; display: flex; justify-content: center; gap: 5px; border-radius: 24px; color: #ffe0a8; font: 700 12px system-ui, sans-serif; }
+    .lift-action { position: absolute; right: 0; bottom: calc(100% + 66px); width: 78px; aspect-ratio: auto; border-radius: 24px; color: #ffe0a8; font: 700 12px system-ui, sans-serif; }
+    .potty-action .controller-icon { width: 19px; height: 19px; }
+    .potty-action:disabled { opacity: .56; }
+    .attack-action { width: min(100%, 78px); border-color: #ffe5a5; background: linear-gradient(#ffe49e, #ffc655 76%); color: #3e2a40; box-shadow: inset 0 0 0 4px #fff1bd70, inset 0 -4px #df9b314d, 0 5px 0 #80552c, 0 7px 10px #19162260; }
+    .attack-action .controller-icon { width: 34px; height: 34px; stroke-width: 1.65; }
+    .attack-action[data-move="kick"].kick-control-full { background: linear-gradient(#ef718c, #bd3e5f); border-color: #ffc8d5; color: #fff8e7; }
+    .attack-action:disabled { opacity: .56; cursor: default; }
+    .character-action:not(:disabled):active, .move-option:active { transform: translateY(2px); box-shadow: 0 0 0 2px #ffe2a1; }
+    .character-action:focus-visible, .move-option:focus-visible { outline: 2px solid #78c3fb; outline-offset: 3px; }
+    .moves-toggle { grid-area: 1 / 2; width: 46px; min-height: 46px; margin-bottom: 4px; color: #d3cade; }
+    .moves-toggle .controller-icon { width: 20px; height: 20px; }
+    .moves-toggle[aria-expanded="true"] { border-color: #e6af51; color: #ffd166; }
+    .move-picker { position: absolute; z-index: 1; bottom: calc(100% + 10px); right: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 150px; padding: 6px; border: 1px solid #716475; border-radius: 18px; background: #211e2a; box-shadow: 0 3px 12px #14101b70; }
+    .move-option { display: grid; place-items: center; gap: 2px; min-height: 55px; padding: 4px; border-color: transparent; border-radius: 12px; font: 650 11px/1 system-ui, sans-serif; }
+    .move-option .controller-icon { width: 22px; height: 22px; }
+    .move-option[aria-pressed="true"] { border-color: #e6af51; color: #ffd166; }
+    @media (orientation: landscape) and (max-height: 430px) {
+      .move-picker { bottom: 0; right: calc(100% + 8px); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .character-action { transition: transform .12s, box-shadow .12s, border-color .12s; }
+      .move-picker { animation: show-moves .14s ease-out both; }
+      @keyframes show-moves { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    .workout-panel { position: fixed; z-index: 7; top: max(62px, calc(env(safe-area-inset-top) + 48px)); left: 50%; transform: translateX(-50%); display: grid; gap: 6px; width: max-content; max-width: min(190px, 62vw); padding: 9px 13px; border: 1px solid #e6af51; border-radius: 13px; background: #252331; color: #fff3db; font: 700 12px/1.2 system-ui, sans-serif; text-align: center; pointer-events: none; }
+    .workout-panel[hidden], .workout-panel [hidden] { display: none; }
+    .workout-panel.locked { border-color:#9de7c8; color:#b6ffde; }
+    @media (orientation:portrait) {
+      .workout-panel.locked { top:auto; bottom:calc(202px + env(safe-area-inset-bottom)); }
+    }
+    .workout-panel progress { width: 100%; min-width: 112px; height: 6px; accent-color: #ffd166; }
+    .designer-link { position: fixed; z-index: 6; top: max(12px, env(safe-area-inset-top)); right: max(66px, calc(env(safe-area-inset-right) + 54px)); display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid rgba(255,255,255,.23); border-radius: 11px; background: rgba(29,31,38,.45); color: #f7f6f0; font: 600 17px/1 ui-sans-serif, sans-serif; text-decoration: none; backdrop-filter: blur(5px); }
+    .player-health { position: fixed; z-index: 7; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); padding: 7px 11px; border: 1px solid #a5bc8f; border-radius: 10px; background: #252331; color: #ebfacf; font: 700 12px/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
+    .lan-nav { position: fixed; z-index: 7; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 8px; color: #fff3db; font: 650 13px/1 system-ui, sans-serif; }
+    .lan-nav[hidden], .lan-game #solo-lobby, .lan-game .designer-link { display: none; }
+    #solo-lobby { top: max(54px, calc(env(safe-area-inset-top) + 42px)); }
+    .lan-nav a, .lan-nav button, #lan-status { border: 1px solid #817485; border-radius: 9px; background: #252331; color: inherit; padding: 9px; font: inherit; }
+    .lan-nav a { text-decoration: none; }
+    .lan-nav button { min-height: 42px; cursor: pointer; }
+    .lan-game .player-health { top: max(62px, calc(env(safe-area-inset-top) + 50px)); }
+    .designer-link:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+    .settings-toggle { position:fixed; z-index:9; top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right)); display:grid; width:42px; height:42px; place-items:center; padding:0; border:1px solid rgba(255,255,255,.27); border-radius:13px; background:rgba(29,31,38,.88); box-shadow:0 3px 12px rgba(13,14,19,.25); color:#fff8e7; font:600 21px/1 system-ui,sans-serif; cursor:pointer; backdrop-filter:blur(7px); }
+    .settings-toggle:active { transform:scale(.94); }
+    .settings-toggle:focus-visible, .quality-option:focus-visible { outline:2px solid #78C3FB; outline-offset:3px; }
+    .graphics-menu { position:fixed; z-index:10; top:max(62px,calc(env(safe-area-inset-top) + 50px)); right:max(12px,env(safe-area-inset-right)); width:min(248px,calc(100vw - 24px)); padding:15px; border:1px solid rgba(255,255,255,.16); border-radius:17px; background:rgba(35,37,45,.97); box-shadow:0 12px 32px rgba(10,11,15,.4); color:#f5f3ed; font:13px/1.4 system-ui,sans-serif; backdrop-filter:blur(12px); }
+    .graphics-menu { max-height:calc(100dvh - 78px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto; touch-action:pan-y; }
+    .graphics-menu button { touch-action:pan-y; }
+    .graphics-menu[hidden], #fullscreen-toggle[hidden] { display:none; }
+    #fullscreen-toggle { width:100%; margin-bottom:10px; }
+    #fullscreen-help { color:#ffe4a6; }
+    .graphics-menu h2 { margin:0 0 4px; font-size:15px; }
+    .graphics-menu p { margin:0 0 12px; color:#c4c5c9; font-size:11px; }
+    .quality-options { display:grid; gap:6px; }
+    .quality-option { display:flex; min-height:39px; align-items:center; justify-content:space-between; padding:0 10px; border:1px solid rgba(255,255,255,.11); border-radius:10px; background:rgba(255,255,255,.055); color:#f5f3ed; font:600 12px/1 system-ui,sans-serif; text-align:left; cursor:pointer; }
+    .quality-option[aria-pressed="true"] { border-color:#78C3FB; background:rgba(120,195,251,.15); color:#d9efff; }
+    .quality-option small { color:#b8bbc2; font-size:10px; font-weight:500; }
+    .graphics-status { display:block; min-height:16px; margin-top:10px; color:#c4c5c9; font-size:10px; }
+    .sound-toggle { width:100%; margin-top:12px; }
+    .power-picker { width:min(345px,calc(100% - 32px)); max-height:calc(100% - 32px); padding:19px; border:1px solid #b89760; border-radius:18px; background:#272632; color:#fff4de; font:14px/1.4 system-ui,sans-serif; box-shadow:0 16px 52px #18152290; }
+    .power-picker::backdrop { background:#191524ad; }
+    .power-picker h2 { margin:0 0 12px; font-size:19px; }
+    .power-options { display:grid; gap:8px; }
+    .power-option { display:grid; gap:4px; padding:12px; border-color:#aa7ca5; color:#fff5e6; }
+    .power-option small { color:#dbcedd; font-size:12px; }
+    .power-later { margin-top:10px; }
+    .zoom-cycle { position:fixed; z-index:7; top:max(64px,calc(env(safe-area-inset-top) + 52px)); right:max(12px,env(safe-area-inset-right)); display:grid; width:54px; height:54px; place-items:center; padding:0; border:2px solid rgba(255,255,255,.7); border-radius:50%; background:rgba(29,31,38,.92); box-shadow:0 4px 16px rgba(13,14,19,.38); backdrop-filter:blur(7px); color:#FFD166; font:750 13px/1 system-ui,sans-serif; font-variant-numeric:tabular-nums; cursor:pointer; }
+    .zoom-cycle:active { transform:scale(.94); }
+    .zoom-cycle:focus-visible { outline:2px solid #78C3FB; outline-offset:3px; }
+    .interaction-action { grid-area: 1 / 1; width: min(100%, 52px); touch-action: none; }
+    #gadget-button { touch-action: none; }
+    .interaction-action:not(:disabled) { border-color: #e6af51; color: #ffe2a1; }
+    .interaction-action:disabled { visibility: hidden; }
+    @media (pointer: coarse) {
+      .settings-toggle, .zoom-cycle, .designer-link, .graphics-menu { backdrop-filter: none; }
+      .stick-knob { will-change: transform; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-label="Room map">
+    <svg viewBox="226 22 448 812" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Portrait-format room map with a controllable explorer, floor panels, furniture, and boundary walls" aria-describedby="game-hint">
+      <defs>
+        <pattern id="floor-hall" width="64" height="64" patternUnits="userSpaceOnUse">
+          <rect width="64" height="64" fill="#609fc9" />
+          <rect x="1" y="1" width="62" height="62" fill="#78C3FB" />
+          <path d="M0 0H64V64H0Z" fill="none" stroke="#3978a2" stroke-width=".55" opacity=".23" />
+          <path d="M5 5H59V59H5Z" fill="none" stroke="#d8efff" stroke-width=".4" opacity=".1" />
+        </pattern>
+        <pattern id="floor-left" width="64" height="64" patternUnits="userSpaceOnUse">
+          <rect width="64" height="64" fill="#558fba" />
+          <rect x="1" y="1" width="62" height="62" fill="#70b6e8" />
+          <path d="M0 0H64V64H0Z" fill="none" stroke="#3978a2" stroke-width=".55" opacity=".22" />
+          <path d="M5 5H59V59H5Z" fill="none" stroke="#d8efff" stroke-width=".4" opacity=".1" />
+        </pattern>
+        <pattern id="floor-right" width="64" height="64" patternUnits="userSpaceOnUse">
+          <rect width="64" height="64" fill="#568fba" />
+          <rect x="1" y="1" width="62" height="62" fill="#74b9eb" />
+          <path d="M0 0H64V64H0Z" fill="none" stroke="#3978a2" stroke-width=".55" opacity=".22" />
+          <path d="M5 5H59V59H5Z" fill="none" stroke="#d8efff" stroke-width=".4" opacity=".1" />
+        </pattern>
+        <pattern id="floor-lower" width="64" height="64" patternUnits="userSpaceOnUse">
+          <rect width="64" height="64" fill="#4c82aa" />
+          <rect x="1" y="1" width="62" height="62" fill="#68aada" />
+          <path d="M0 0H64V64H0Z" fill="none" stroke="#35688e" stroke-width=".55" opacity=".23" />
+          <path d="M5 5H59V59H5Z" fill="none" stroke="#d8efff" stroke-width=".4" opacity=".09" />
+        </pattern>
+        <pattern id="floor-entry" width="64" height="64" patternUnits="userSpaceOnUse">
+          <rect width="64" height="64" fill="#d6a644" />
+          <rect x="1" y="1" width="62" height="62" fill="#FFD166" />
+          <path d="M0 0H64V64H0Z" fill="none" stroke="#a97927" stroke-width=".55" opacity=".22" />
+          <path d="M5 5H59V59H5Z" fill="none" stroke="#fff0bd" stroke-width=".4" opacity=".12" />
+        </pattern>
+        <pattern id="floor-grass" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#63aa5b"/><path d="M7 11l3-5m3 8 3-6m22 31 2-5m-8 4 2-5" stroke="#39894c" stroke-width="1.5" stroke-linecap="round" opacity=".55"/><circle cx="32" cy="12" r="1.2" fill="#8cc76b" opacity=".7"/></pattern>
+        <pattern id="floor-path" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#d9b987"/><path d="M0 0H48M0 24H48M0 48H48M0 0V48M24 0V48M48 0V48" stroke="#bb9a69" stroke-width="1" opacity=".4"/></pattern>
+        <pattern id="floor-paving" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#bfc9d5"/><path d="M0 0H40M0 20H40M0 40H40M0 0V40M20 0V40M40 0V40" stroke="#7f91a6" stroke-width="1" opacity=".45"/></pattern>
+        <pattern id="floor-parking" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#50505c"/><path d="M12 0V48M36 0V48" stroke="#f2e5d5" stroke-width="2" opacity=".6"/></pattern>
+        <pattern id="floor-brick" width="44" height="22" patternUnits="userSpaceOnUse"><rect width="44" height="22" fill="#a7444b"/><path d="M0 0H44M0 11H44M0 22H44M11 0V11M33 0V11M0 11V22M22 11V22M44 11V22" stroke="#692f3b" stroke-width="1.5" opacity=".8"/></pattern>
+        <pattern id="floor-dirt" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#98715e"/><path d="M4 8l3-2m11 17 3-2m4-13 2 1" stroke="#bd9277" stroke-width="1.4" opacity=".45"/></pattern>
+        <pattern id="floor-tile" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#dce2e8"/><path d="M0 0H32V32H0Z" fill="none" stroke="#8191a3" stroke-width=".7" opacity=".43"/></pattern>
+        <pattern id="floor-wood" width="28" height="48" patternUnits="userSpaceOnUse"><rect width="28" height="48" fill="#d7a15f"/><path d="M0 0V48M14 0V48M27 0V48M2 13H12M16 35H26" stroke="#a96e3e" stroke-width="1.1" opacity=".53"/></pattern>
+        <pattern id="floor-blue" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#78a9ba"/><path d="M0 0H32V32H0Z" fill="none" stroke="#557d90" stroke-width="1" opacity=".45"/></pattern>
+        <pattern id="micro-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+          <path d="M32 0H0V32" fill="none" stroke="#555862" stroke-width="1" />
+        </pattern>
+      </defs>
+      <g id="room">
+        <g id="world-camera"></g>
+      </g>
+    </svg>
+  </main>
+  <nav id="solo-lobby" class="lan-nav" aria-label="Navigation"><a href="index.html">Home</a><a href="lobby.html">Lobby</a></nav>
+  <div id="lan-hud" class="lan-nav" hidden>
+    <button type="button" id="lan-exit">Back to lobby</button>
+    <span id="lan-status" role="status">Connecting…</span>
+  </div>
+  <output class="player-health" id="player-health" aria-label="Your health" hidden></output>
+  <a class="designer-link" href="map-designer.html" aria-label="Open map designer" title="Design map">✎</a>
+  <button class="settings-toggle" id="settings-toggle" type="button" aria-label="Open settings" aria-expanded="false" aria-controls="graphics-menu" title="Settings">⚙</button>
+  <section class="graphics-menu" id="graphics-menu" aria-label="Game settings" hidden>
+    <button type="button" class="quality-option" id="fullscreen-toggle" hidden>Enter fullscreen</button>
+    <p id="fullscreen-help" role="status" hidden></p>
+    <h2>Graphics quality</h2>
+    <p>Auto reduces resolution if frames keep dropping. Solo play slows down when idle.</p>
+    <div class="quality-options" role="group" aria-label="Choose graphics quality">
+      <button class="quality-option" type="button" data-quality="auto" aria-pressed="true">Auto <small>Recommended</small></button>
+      <button class="quality-option" type="button" data-quality="low" aria-pressed="false">Low <small>Battery saver</small></button>
+      <button class="quality-option" type="button" data-quality="medium" aria-pressed="false">Medium <small>Balanced</small></button>
+      <button class="quality-option" type="button" data-quality="high" aria-pressed="false">High <small>Up to 60 FPS</small></button>
+    </div>
+    <small class="graphics-status" id="graphics-status" aria-live="polite">Auto quality is being detected…</small>
+    <button class="quality-option sound-toggle" id="sound-toggle" type="button" aria-pressed="true">Sound effects <small id="sound-status">On</small></button>
+  </section>
+  <button class="zoom-cycle" id="zoom-cycle" type="button" aria-label="Change camera zoom, currently 1.5×" title="Tap to change zoom">1.5×</button>
+  <button class="touch-controls" id="move-stick" type="button" aria-label="Move the explorer with the virtual joystick">
+    <span class="stick-base"><span class="stick-knob" id="stick-knob"></span></span>
+  </button>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="hud-grab" viewBox="0 0 24 24"><path d="M5 3H3v4m16-4h2v4M5 21H3v-4m16 4h2v-4M8 13V8a1.4 1.4 0 0 1 2.8 0v3-4a1.4 1.4 0 0 1 2.8 0v4-2a1.4 1.4 0 0 1 2.8 0v4l.6-1a1.4 1.4 0 0 1 2.5 1.2l-1.7 3.4a4 4 0 0 1-3.6 2.2h-2.1a4 4 0 0 1-3-1.3l-2.5-2.8a1.4 1.4 0 0 1 1.4-2.1Z"/></symbol>
+    <symbol id="hud-throw" viewBox="0 0 24 24"><path d="M4 19C6 11 11 7 20 5m-6-1 6 1-1 6M4 11l2-2m5 9 2-2"/></symbol>
+    <symbol id="hud-check" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></symbol>
+    <symbol id="hud-done" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="hud-workout" viewBox="0 0 24 24"><rect x="4" y="6" width="4" height="12" rx="1"/><rect x="16" y="6" width="4" height="12" rx="1"/><path d="M8 12h8M2 10v4m20-4v4"/></symbol>
+    <symbol id="hud-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="hud-open" viewBox="0 0 24 24"><path d="M5 20V4h12v16M5 4l9-2v20l-9-2m5-8h1"/></symbol>
+    <symbol id="hud-eat" viewBox="0 0 24 24"><path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18m10 0V3c-3 2-4 6-4 10h4"/></symbol>
+    <symbol id="hud-drink" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v5l-3 4v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8l-3-4V3m-7 12h10"/></symbol>
+    <symbol id="hud-jump" viewBox="0 0 24 24"><path d="M12 17V4m-5 5 5-5 5 5M6 20h12"/></symbol>
+    <symbol id="hud-moves" viewBox="0 0 24 24"><rect x="4" y="4" width="5" height="5" rx="1"/><rect x="15" y="4" width="5" height="5" rx="1"/><rect x="4" y="15" width="5" height="5" rx="1"/><rect x="15" y="15" width="5" height="5" rx="1"/></symbol>
+    <symbol id="hud-punch" viewBox="0 0 24 24"><path d="m4 17 2-2-1-3a2 2 0 0 1 .4-2l4.5-4.5a2 2 0 0 1 3 0l.5.5.8-.8a2 2 0 0 1 2.8 0l.7.7.6-.5a2 2 0 0 1 2.8 2.8l-1 1a2 2 0 0 1 0 2.8l-4 4a4 4 0 0 1-2.8 1.2h-2.5l-2 2.1m2.5-1.4-4.1-4.1m12.9-4.6-3.1-3.2m-.2 4.8-3.4-3.4m.3 5.1-2.9-3M3 7l2 .7M6 3l1.3 2"/></symbol>
+    <symbol id="hud-slap" viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2l-4-4.5a1.6 1.6 0 0 1 2.3-2.2L8 14"/></symbol>
+    <symbol id="hud-long-slap" viewBox="0 0 24 24"><path d="M3 13h8l1-3 2-2a1.2 1.2 0 0 1 2 1l-1 2 4-3a1.5 1.5 0 0 1 2 2l-2 2a4 4 0 0 1-4 5H3zM7 13v4M3 9h6M5 21h7"/></symbol>
+    <symbol id="hud-knife" viewBox="0 0 24 24"><path d="m4 20 6-6m-7 4 5-5 3 3-5 5zm6-6 9-9 3 0v4l-8 8-2 1"/></symbol>
+    <symbol id="hud-kick" viewBox="0 0 24 24"><path d="M7 4h6l1.4 7 2.6 1.6h2a2 2 0 0 1 2 2V19H6a2 2 0 0 1-2-2v-3l3-3V4Zm-3 12h17M9 8h4m-4 3h5M2 9h2M2 6h2"/></symbol>
+    <symbol id="hud-puff" viewBox="0 0 24 24"><path d="M8 16a3 3 0 0 1-.3-6 4 4 0 0 1 7.6-1 3.6 3.6 0 1 1 2 7H8Zm-5-2h2m-3 4h7m3 2h4"/></symbol>
+    <symbol id="hud-supply" viewBox="0 0 24 24"><path d="M3 9h18v11H3zM3 9l2-5h14l2 5m-9 3v5m-3-2 3-3 3 3"/></symbol>
+    <symbol id="hud-cushion" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M7 9v.1m10-.1v.1M7 15v.1m10-.1v.1M10 12h4"/></symbol>
+    <symbol id="hud-slippers" viewBox="0 0 24 24"><path d="M6 5h6v5l5 2h3v4H5v-3l1-2V5Zm2 14 3-1 3 2 3-1m-4 3 4-1M2 7h1m-2 4h3"/></symbol>
+    <symbol id="hud-pod" viewBox="0 0 24 24"><path d="M16 8a7 7 0 1 1-2-2l3-3 4 4-3 3m-8 0h.1M8 14h.1m5-1h.1M5 3H2m4 3H3"/></symbol>
+    <symbol id="hud-protection" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M7 7h10M7 17h10"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="hud-tapasya" viewBox="0 0 24 24"><circle cx="12" cy="7" r="2.5"/><path d="M6 15c1.6 0 2-4 6-4s4.4 4 6 4m-10 0c-7 0-6 5 4 5s11-5 4-5m-8 0 8 4m0-4-8 4"/></symbol>
+    <symbol id="hud-potty" viewBox="0 0 24 24"><path d="M6 19a3 3 0 0 1 0-6h1a3 3 0 0 1 2-5c2 0 3-1 3-3 3 1 4 3 3 4a2 2 0 0 1 2 4h1a3 3 0 0 1 0 6H6Zm3-6h6"/></symbol>
+  </svg>
+  <div class="character-actions" id="character-actions" role="group" aria-label="Explorer actions" hidden>
+    <button class="character-action potty-action" id="potty-button" type="button" title="Drop a potty trap (P)" aria-label="Drop a potty trap" aria-keyshortcuts="P" hidden>
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-potty"/></svg>Potty
+    </button>
+    <button class="character-action lift-action" id="lift-button" type="button" aria-label="Lift furniture" aria-keyshortcuts="Q" hidden>Lift</button>
+    <button class="character-action gadget-action" id="gadget-button" type="button" aria-label="Use gadget" aria-keyshortcuts="R" hidden>
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use id="gadget-icon" href="#hud-supply"/></svg>
+    </button>
+    <button class="character-action moves-toggle" id="moves-toggle" type="button" aria-label="Moves" title="Moves" aria-expanded="false" aria-controls="move-picker">
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-moves"/></svg>
+    </button>
+    <div class="move-picker" id="move-picker" role="group" aria-label="Equip an attack move" hidden>
+      <button class="move-option" type="button" data-move="punch" aria-pressed="true"><svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-punch"/></svg>Punch</button>
+      <button class="move-option" type="button" data-move="slap" aria-pressed="false"><svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-slap"/></svg>Slap</button>
+      <button class="move-option" type="button" data-move="kick" aria-pressed="false"><svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-kick"/></svg>Kick</button>
+      <button class="move-option" type="button" data-move="puff" aria-pressed="false"><svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-puff"/></svg>Puff</button>
+    </div>
+    <button class="character-action interaction-action" id="interaction-action" type="button" aria-label="Grab" aria-keyshortcuts="Q" disabled>
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use id="interaction-icon" href="#hud-grab"/></svg>
+    </button>
+    <button class="character-action jump-action" id="jump-button" type="button" aria-label="Jump" aria-keyshortcuts="Space" title="Jump (Space)">
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#hud-jump"/></svg>
+    </button>
+    <button class="character-action attack-action" id="attack-button" type="button" data-move="punch" aria-keyshortcuts="J" aria-label="Attack with Punch" title="Punch (J)">
+      <svg class="controller-icon" viewBox="0 0 24 24" aria-hidden="true"><use id="attack-icon" href="#hud-punch"/></svg>
+    </button>
+  </div>
+  <div class="workout-panel" id="workout-panel" hidden>
+    <span id="workout-label" role="status"></span>
+    <progress id="workout-progress" aria-label="Exercise progress" max="1" hidden></progress>
+  </div>
+  <dialog class="power-picker" id="tapasya-picker" aria-labelledby="tapasya-title">
+    <h2 id="tapasya-title">Choose a power</h2>
+    <div class="power-options" id="tapasya-options"></div>
+    <form method="dialog"><button class="quality-option power-later" type="submit">Choose later</button></form>
+  </dialog>
+  <p class="sr-only" id="game-hint">Move with the joystick, arrow keys or W A S D. Tap food, appliances, gym equipment or furniture to approach and interact. Move the joystick to cancel. Tap a player to punch, hold to grab, then tap a player or landing spot to throw. Jump with Space. Move toward furniture or a wall as you jump to cross it when there is room to land. Use Moves to equip an attack, or use Punch (J), Slap (F), Kick (K), and Puff (G) directly. Tap Kick four times quickly for a full kick. Use Grab (Q) near a potted plant or while facing Dani. At full strength, use Grab or Lift to pick up furniture and appliances. Tap a landing spot to throw a full-strength item, or drag the Throw button to aim and set distance. You can also aim by moving and press Q to throw. Use E or the interaction button to check props, use gym equipment, open appliances, eat or drink, or take a gadget from the Supply Room. Press R or the gadget button to use it. Finish three servings to unlock Potty. Press P or tap Potty to place a slippery trap.</p>
+  <p id="load-error" role="status" style="position:fixed;left:50%;top:50%;max-width:min(90vw,32rem);transform:translate(-50%,-50%);padding:1rem 1.2rem;border:1px solid #777;border-radius:12px;background:#292b33;color:#fff;font:14px/1.5 system-ui;text-align:center;display:none"></p>
+  <script>
+    // Safari can still interpret repeated gameplay taps as page zoom.
+    // These controls use pointer events. Keep native clicks for menus and links.
+    document.addEventListener("touchend", (event) => {
+      if (event.target.closest("main, #move-stick, #zoom-cycle, #character-actions") ||
+          event.target === document.body || event.target === document.documentElement) {
+        if (event.cancelable) event.preventDefault();
+      }
+    }, { passive: false });
+  </script>
+  <script src="fullscreen.js" defer></script>
+  <script src="vendor/phaser-3.90.0.min.js" defer></script>
+  <script src="explorer-character.js?v=cast-1" defer></script>
+  <script src="room-walls.js?v=walnut-1" defer></script>
+  <script src="room-prop-art.js?v=walnut-1" defer></script>
+  <script src="gym-equipment.js?v=walnut-1" defer></script>
+  <script src="kitchen-equipment.js?v=walnut-1" defer></script>
+  <script src="house-furniture.js?v=walnut-1" defer></script>
+  <script src="supply-gear.js?v=lan-combat" defer></script>
+  <script src="game-audio.js?v=midnight-1" defer></script>
+  <script src="lan-client.js" defer></script>
+  <script src="lan-game.js?v=cast-1" defer></script>
+  <script src="frame-pacer.js?v=1" defer></script>
+  <script src="game-webgl.js?v=walnut-1" defer></script>
+</body>
+</html>

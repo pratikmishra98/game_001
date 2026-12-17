@@ -1,5 +1,5 @@
 const RoomscapePropArt = (() => {
-  const ink = "#19232b";
+  const ink = "#1e202c";
 
   function block(ctx, x, y, width, height, radius, color, outline = ink) {
     const right = x + width, bottom = y + height;
@@ -50,6 +50,17 @@ const RoomscapePropArt = (() => {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     draw(ctx);
+    // Bake a warm top edge and indigo shade into large furniture sprites.
+    // Source-atop keeps the transparent margins and contact shadows intact.
+    if (width >= 40 || height >= 40) {
+      ctx.globalCompositeOperation = "source-atop";
+      const light = ctx.createLinearGradient(0, 0, width * .12, height);
+      light.addColorStop(0, "#ffdf9921");
+      light.addColorStop(.38, "#ffdf9900");
+      light.addColorStop(1, "#1b193e39");
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, width, height);
+    }
     return canvas;
   }
 

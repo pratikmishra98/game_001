@@ -16,6 +16,7 @@ const { player } = JSON.parse(await readFile(resolve(root, "game-settings.json")
 const rooms = new Map();
 const sessions = new Map();
 const maxPlayers = 8;
+const fighters = new Set(["max", "frog", "egg", "cat", "devil"]);
 const memberTimeout = 90_000;
 const avatarTimeout = 6_000;
 const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -24,7 +25,7 @@ const mime = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png",
   ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
-  ".ogg": "audio/ogg", ".gif": "image/gif", ".avif": "image/avif", ".woff2": "font/woff2"
+  ".ogg": "audio/ogg", ".gif": "image/gif", ".avif": "image/avif", ".woff2": "font/woff2", ".ttf": "font/ttf"
 };
 
 function lanAddresses() {
@@ -125,22 +126,34 @@ function snapshot(room, member, now) {
     you: { id: member.id, host, approved: member.approved, entered: member.entered },
     members: Array.from(room.members.values())
       .filter(other => other.approved || host || other === member)
-      .map(other => ({ id: other.id, name: other.name, slot: other.slot,
+      .map(other => ({ id: other.id, name: other.name, slot: other.slot, fighter: other.fighter,
         host: other.id === room.hostId, approved: other.approved, inside: inHouse(other, now) }))
   };
+}
+
+function requestOrigin(request) {
+  const peer = request.socket.remoteAddress?.replace(/^::ffff:/i, "");
+  const loopback = peer === "127.0.0.1" || peer === "::1";
+  // A local tunnel agent appends the browser-facing scheme to this header.
+  const forwardedScheme = request.headers["x-forwarded-proto"]?.split(",").at(-1).trim();
+  const scheme = loopback && forwardedScheme === "https" ? "https" : "http";
+  return `${scheme}://${request.headers.host}`;
 }
 
 async function api(request, action) {
   const now = Date.now();
   cleanUp(now);
+  const origin = requestOrigin(request);
   if (request.method === "GET" && action === "config") {
+    // The lobby can share its current public URL when reached through a tunnel.
+    if (origin.startsWith("https://")) return { inviteBase: null };
     const localAddress = request.socket.localAddress?.replace(/^::ffff:/i, "");
     const addresses = lanAddresses();
     const network = addresses.find(({ address }) => address === localAddress) ?? addresses[0];
     return { inviteBase: network ? lobbyUrl(network.address, request.socket.localPort) : null };
   }
   if (request.method !== "POST") reject(405, "Method unavailable.");
-  if (request.headers.origin && request.headers.origin !== `http://${request.headers.host}`) reject(403, "Open the lobby from this server.");
+  if (request.headers.origin && request.headers.origin !== origin) reject(403, "Open the lobby from this server.");
   const data = await readBody(request);
   const session = getSession(request);
   if (action === "host" || action === "join") {
@@ -153,6 +166,7 @@ async function api(request, action) {
     if (!room) reject(404, "Room code not found on this server.");
     if (hosting && rooms.size >= 64) reject(409, "This server has too many open rooms.");
     const member = addMember(room, name, hosting || !room.approval, now);
+    member.fighter = fighters.has(data.fighter) ? data.fighter : "max";
     if (hosting) {
       room.hostId = member.id;
       rooms.set(room.code, room);
@@ -162,7 +176,10 @@ async function api(request, action) {
   if (!session) reject(401, "This room session ended. Create or join a room again.");
   const { room, member } = session;
   member.seen = now;
-  if (action === "state") return snapshot(room, member, now);
+  if (action === "state") {
+    if (fighters.has(data.fighter) && !inHouse(member, now)) member.fighter = data.fighter;
+    return snapshot(room, member, now);
+  }
   if (action === "leave") {
     if (room.hostId === member.id) closeRoom(room);
     else drop(room, member);
@@ -204,7 +221,9 @@ async function api(request, action) {
     || !walkable.some(rect => x >= rect.x && x <= rect.x + rect.width && footY >= rect.y && footY <= rect.y + rect.height)) {
     reject(400, "Invalid player position.");
   }
-  member.pose = { x, y, jump: Math.min(40, Math.max(0, jump)), flip: flip === true, running: running === true };
+  const fighter = fighters.has(data.fighter) ? data.fighter : member.fighter;
+  member.fighter = fighter;
+  member.pose = { x, y, fighter, jump: Math.min(40, Math.max(0, jump)), flip: flip === true, running: running === true };
   member.gameSeen = now;
   const state = combat.sync(room, member, data, now);
   return { ...state, players: Array.from(room.members.values()).filter(other => other !== member && other.pose && inHouse(other, now))
@@ -218,7 +237,7 @@ const server = createServer(async (request, response) => {
     if (pathname.startsWith(`${base}lan/`)) return json(response, await api(request, pathname.slice(base.length + 4)));
     if (request.method !== "GET" && request.method !== "HEAD") reject(405, "Method unavailable.");
     if (pathname === "/" || pathname === base.slice(0, -1)) {
-      response.writeHead(302, { Location: `${base}lobby.html` });
+      response.writeHead(302, { Location: `${base}index.html` });
       return response.end();
     }
     if (!pathname.startsWith(base)) reject(404, "Page not found.");

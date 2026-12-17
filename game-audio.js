@@ -1,6 +1,6 @@
 const RoomscapeAudio = (() => {
   const storageKey = "roomscape-sfx-enabled";
-  const assetPath = "assets/sfx/roomscape";
+  const assetPath = "assets/sfx/midnight";
   const activeSources = new Set();
   let enabled = true, context, mixer, audio, cues, loading;
   let pending = [];
@@ -50,15 +50,21 @@ const RoomscapeAudio = (() => {
       if (context.state !== "running") context.resume().then(flushPending).catch(() => {});
       if (loading) return;
       loading = Promise.all([
-        fetchAsset(`${assetPath}.json?v=4`, "json"),
-        fetchAsset(`${assetPath}.mp3?v=4`, "arrayBuffer").then(bytes => context.decodeAudioData(bytes))
+        fetchAsset(`${assetPath}.json?v=1`, "json"),
+        fetchAsset(`${assetPath}.wav?v=1`, "arrayBuffer").then(bytes => context.decodeAudioData(bytes))
       ]).then(([regions, decoded]) => {
         cues = regions;
         audio = decoded;
         flushPending();
-      }).catch(() => { pending = []; });
+      }).catch(() => { pending = []; loading = null; });
     } catch { /* Keep the game playable on browsers without usable audio. */ }
   }
+
+  // Leave room for impacts when several players move and throw at once.
+  const lastPlayed = new Map();
+  const steps = new Set(["step-tile", "step-wood", "step-grass", "mat", "run-tile", "carry-step"]);
+  const cooldown = { skid: 360, crash: 80, pot: 70, punch: 50, "corner-pop": 200 };
+  let stride = 0;
 
   function play(key, gain = .65, rate = 1) {
     if (!enabled || !context || document.hidden) return;
@@ -67,9 +73,18 @@ const RoomscapeAudio = (() => {
       pending.push([key, gain, rate, performance.now()]);
       return;
     }
-    const cue = cues[key];
-    if (!cue || activeSources.size >= 8) return;
-    const [offset, duration] = cue;
+    const step = steps.has(key);
+    const now = performance.now();
+    const group = step ? "footsteps" : key;
+    if (!cues[key] || activeSources.size >= (step ? 5 : 8)
+      || now - (lastPlayed.get(group) ?? -Infinity) < (step ? 85 : cooldown[key] ?? 0)) return;
+    lastPlayed.set(group, now);
+    if (step) {
+      stride = (stride + 1) % 2;
+      rate *= stride ? 1.06 : .96;
+      if (stride) gain *= .86;
+    }
+    const [offset, duration] = cues[key];
     const source = context.createBufferSource();
     const level = context.createGain();
     source.buffer = audio;

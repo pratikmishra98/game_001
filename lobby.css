@@ -8,7 +8,7 @@
   --gold: #ffd166;
 }
 * { box-sizing: border-box; }
-body { margin: 0; }
+body { margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid #78c3fb; outline-offset: 4px; }
 .masthead {
@@ -63,7 +63,7 @@ form p { margin-bottom: 4px; }
 #player-count, footer { font-size: .82rem; color: var(--muted); }
 .roster { list-style: none; padding: 0; margin: 10px 0 14px; }
 .roster li { display: flex; align-items: center; gap: 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.player-dot { flex: 0 0 9px; height: 9px; border-radius: 50%; background: var(--player-color); }
+.player-dot { flex: 0 0 36px; width:36px; height:36px; border-radius: 50%; background: var(--player-color); }
 .player-name { margin-right: auto; overflow-wrap: anywhere; }
 .player-state { color: var(--muted); font-size: .81rem; text-align: right; }
 .roster button { font-size: .8rem; min-height: 36px; padding: 5px 9px; }
@@ -72,6 +72,9 @@ form p { margin-bottom: 4px; }
 #room-code { color: var(--gold); letter-spacing: .16em; font: 760 2rem/1.2 ui-monospace, monospace; margin-bottom: 10px; }
 .copy-row, .room-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .copy-row input { flex: 1 0 150px; width: 100%; min-width: 0; font-size: .85rem; }
+.invite-qr { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 9px; }
+.invite-qr img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.invite-qr p { flex: 1 1 120px; font-size: .875rem; }
 .room-actions { margin-top: 12px; }
 .leave { background: transparent; }
 footer { margin-top: 16px; }
@@ -85,3 +88,6 @@ footer span { margin: 0 4px; }
   .roster li { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+.fighter-picker { display:flex; gap:14px; align-items:center; margin:14px 0 20px; font-weight:700 }
+.fighter-picker select { font:inherit; background:#322c42; color:#ffda80; border:1px solid #756383; padding:10px; border-radius:10px }

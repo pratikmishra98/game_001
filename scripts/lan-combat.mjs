@@ -20,6 +20,16 @@ export function createLanCombat(map, settings, inHouse) {
   }));
   const foot = settings.collision.footOffset;
   const bodyRadius = settings.collision.radius;
+  const furniture = new Map(map.objects.filter(item => !item.assetId.startsWith("gym-")).map(item => {
+    const angle = (Number(item.rotation) || 0) * Math.PI / 180;
+    const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+    return [item.id, {
+      x: item.x + item.width / 2, y: item.y + item.height / 2,
+      halfWidth: (item.width * cos + item.height * sin) / 2,
+      halfHeight: (item.width * sin + item.height * cos) / 2,
+      light: item.assetId === "house-plant"
+    }];
+  }));
 
   function clear(x, y, padding = 2) {
     y -= foot;
@@ -57,26 +67,32 @@ export function createLanCombat(map, settings, inHouse) {
   }
 
   function createRoom() {
-    return { nextId: 0, effects: [] };
+    return { nextId: 0, effects: [], props: new Map() };
   }
 
   function enter(member) {
     member.combat ??= { health: 100, down: 0, shield: 0, hand: null, heldBy: null };
-    Object.assign(member.combat, { sequence: 0, meleeAt: 0, toolAt: 0, exposure: 0, gagAt: 0 });
+    Object.assign(member.combat, { flight: null, sequence: 0, meleeAt: 0, toolAt: 0, exposure: 0, gagAt: 0 });
   }
 
   function release(room, member) {
     if (!member.combat) return;
     const victim = room.members.get(member.combat.hand);
     const carrier = room.members.get(member.combat.heldBy);
-    if (victim) victim.combat.heldBy = null;
+    if (victim) {
+      victim.combat.heldBy = null;
+      victim.combat.struggle = null;
+    }
+    member.combat.struggle = null;
     if (carrier) carrier.combat.hand = null;
-    member.combat.hand = member.combat.heldBy = null;
+    const prop = room.combat.props.get(member.combat.prop);
+    if (prop?.holder === member.id) prop.holder = null;
+    member.combat.hand = member.combat.heldBy = member.combat.prop = null;
   }
 
   function candidates(room, member, now) {
     return [...room.members.values()].filter(other => other !== member && other.pose && inHouse(other, now)
-      && other.combat?.health > 0 && !other.combat.heldBy);
+      && other.combat?.health > 0 && !other.combat.heldBy && !(now < other.combat.flight?.end));
   }
 
   function react(room, member, kind, now, extras = {}) {
@@ -104,11 +120,90 @@ export function createLanCombat(map, settings, inHouse) {
     room.combat.effects.push({ id: ++room.combat.nextId, owner: member.id, kind, start: now, duration, ...fields });
   }
 
+  function grabProp(room, member, event) {
+    const item = furniture.get(event.target);
+    const powered = clamp(event.strength, 3) === 3;
+    if (!item || (!item.light && !powered) || member.pose.jump > 12) return false;
+
+    const existing = room.combat.props.get(event.target);
+    if (existing?.holder || existing?.flight) return false;
+    const { x, y } = existing || item;
+    const reach = {
+      x: Math.min(x + item.halfWidth, Math.max(x - item.halfWidth, member.pose.x)),
+      y: Math.min(y + item.halfHeight, Math.max(y - item.halfHeight, member.pose.y - foot)) + foot
+    };
+    if (Math.hypot(reach.x - member.pose.x, reach.y - member.pose.y) > 46 || !lineClear(member.pose, reach)) return false;
+
+    room.combat.props.set(event.target, { id: event.target, x, y, holder: member.id, powered });
+    member.combat.prop = event.target;
+    return true;
+  }
+
+  function throwProp(room, member, event, now) {
+    const prop = room.combat.props.get(member.combat.prop);
+    if (prop?.holder !== member.id) return false;
+
+    const item = furniture.get(prop.id);
+    const { x, y, groundX, groundY } = event;
+    if (![x, y, groundX, groundY].every(Number.isFinite)) return false;
+    if (Math.abs(x - groundX) > item.halfWidth || Math.abs(y - groundY) > item.halfHeight) return false;
+    const { left, right, top, bottom } = map.bounds;
+    if (x < left || x > right || y < top || y > bottom || !clear(groundX, groundY + foot)) return false;
+    const distance = Math.hypot(groundX - member.pose.x, groundY + foot - member.pose.y);
+    if (distance > (prop.powered ? Math.hypot(right - left, bottom - top) : 160)) return false;
+
+    prop.x = x;
+    prop.y = y;
+    prop.holder = null;
+    prop.flight = {
+      owner: member.id, start: now, duration: prop.powered ? Math.min(1100, 440 + distance * 1.1) : 400,
+      x: member.pose.x + (member.pose.flip ? -4 : 4), y: member.pose.y - member.pose.jump - settings.sprite.displayHeight * .9,
+      groundX, groundY, lift: prop.powered ? 70 : 25
+    };
+    member.combat.prop = null;
+    return true;
+  }
+
+  const escapeTurns = 3;
+  const turnWindow = 450;
+  function struggle(room, member, event, now) {
+    const state = member.combat;
+    const grip = state.struggle;
+    const carrier = room.members.get(state.heldBy);
+    if (!grip || grip.id !== event.grip || carrier?.combat?.hand !== member.id) return;
+    const { x, y } = event;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const length = Math.hypot(x, y);
+    if (length < .7 || length > 1.01) return;
+    if (now - grip.last > turnWindow) {
+      grip.turns = 0;
+    } else {
+      // Each stroke must turn at least 120 degrees from the last one.
+      if (grip.x * x + grip.y * y > -.5 * length) return;
+      grip.turns++;
+    }
+    grip.x = x / length;
+    grip.y = y / length;
+    grip.last = now;
+    if (grip.turns < escapeTurns) return;
+    release(room, member);
+    state.grabImmuneUntil = now + 650;
+    react(room, member, "escape", now, { dx: grip.x, dy: grip.y });
+  }
+
   function perform(room, member, event, now) {
     const combat = member.combat;
     if (!event || typeof event.kind !== "string" || !Number.isSafeInteger(event.seq) || event.seq <= combat.sequence) return;
     combat.sequence = event.seq;
-    if (!combat.health || combat.heldBy) return;
+    if (!combat.health || now < combat.flight?.end) return;
+    if (combat.heldBy) {
+      if (event.kind === "struggle") struggle(room, member, event, now);
+      return;
+    }
+    if (combat.prop) {
+      if (event.kind === "prop-throw") throwProp(room, member, event, now);
+      return;
+    }
     const from = member.pose;
     const strike = Object.hasOwn(strikes, event.kind) && strikes[event.kind];
     const targets = candidates(room, member, now);
@@ -119,9 +214,9 @@ export function createLanCombat(map, settings, inHouse) {
         const dx = other.pose.x - from.x, dy = other.pose.y - from.y;
         return { other, dx, dy, range: Math.hypot(dx, dy) };
       }).filter(({ other, dx, dy, range }) => range > 0 && range <= strike.range
-        && dx * facing >= range * .45 && Math.abs(dy) <= (strike.width ?? strike.range)
+        && (other.id === event.target || dx * facing >= range * .45) && Math.abs(dy) <= (strike.width ?? strike.range)
         && Math.abs(from.jump - other.pose.jump) <= 24 && lineClear(from, other.pose))
-        .sort((a, b) => a.range - b.range)[0];
+        .sort((a, b) => Number(b.other.id === event.target) - Number(a.other.id === event.target) || a.range - b.range)[0];
       if (!target) return;
       const strength = clamp(event.strength, 3);
       hit(room, target.other, Math.round(strike.damage * (1 + strength * .12)), "hit", now,
@@ -132,7 +227,9 @@ export function createLanCombat(map, settings, inHouse) {
     const { kind } = event;
     const aim = direction(event, from.flip);
     if (combat.hand && kind !== "throw" && kind !== "protection") return;
-    if (kind === "shield") {
+    if (kind === "prop-grab") {
+      if (!grabProp(room, member, event)) return;
+    } else if (kind === "shield") {
       combat.shield = now + 5000;
     } else if (kind === "knife" || kind === "pod") {
       const range = kind === "knife" ? 186 : 119, speed = kind === "knife" ? 420 : 160;
@@ -153,9 +250,11 @@ export function createLanCombat(map, settings, inHouse) {
         || (kind === "protection" && room.members.get(combat.hand));
       if (!target?.pose || Math.hypot(target.pose.x - from.x, target.pose.y - from.y) > 48 || !lineClear(from, target.pose)) return;
       if (kind === "grab") {
-        if (target.combat.hand || from.jump > 12 || target.pose.jump > 12 || (target.pose.x - from.x) * (from.flip ? -1 : 1) < 0) return;
+        if (combat.hand || now < target.combat.grabImmuneUntil || target.combat.hand || from.jump > 12 || target.pose.jump > 12 || (target.pose.x - from.x) * (from.flip ? -1 : 1) < 0) return;
+        if (target.combat.prop) release(room, target);
         combat.hand = target.id;
         target.combat.heldBy = member.id;
+        target.combat.struggle = { id: ++room.combat.nextId, last: -Infinity, turns: 0 };
         target.combat.releaseAt = now + 16_000;
       } else {
         const floor = [...map.floor.regions].reverse().find(region => from.x >= region.x && from.x < region.x + region.width
@@ -183,7 +282,9 @@ export function createLanCombat(map, settings, inHouse) {
       }
       if (!landing) return;
       release(room, member);
-      hit(room, target, 15, "throw", now, { landing, ...aim });
+      if (hit(room, target, 15, "throw", now, { landing, ...aim }) && target.combat.health) {
+        target.combat.flight = { owner: member.id, landing, ...aim, end: now + 430 };
+      }
     } else return;
     combat.toolAt = now + (kind === "grab" ? 180 : 330);
   }
@@ -197,8 +298,44 @@ export function createLanCombat(map, settings, inHouse) {
         state.health = 100;
         state.reaction = null;
       }
+      const flight = state.flight;
+      if (flight && now >= flight.end) {
+        state.flight = null;
+        // Resolve once at touchdown. A player can run or jump clear after release.
+        const { landing, owner, dx, dy } = flight;
+        let victim, nearest = bodyRadius * 2 + 5;
+        for (const other of active) {
+          if (other === member || other.id === owner || other.combat.heldBy ||
+              !other.combat.health || other.pose.jump >= 18 || other.combat.flight) continue;
+          const distance = Math.hypot(other.pose.x - landing.x, other.pose.y - landing.y);
+          if (distance < nearest && lineClear(landing, other.pose)) {
+            nearest = distance;
+            victim = other;
+          }
+        }
+        if (victim) hit(room, victim, 12, "hit", now, { dx, dy, speed: 235 });
+      }
       const carrier = room.members.get(state.heldBy);
       if (state.heldBy && (!carrier?.pose || !inHouse(carrier, now) || now >= state.releaseAt)) release(room, member);
+    }
+    for (const prop of room.combat.props.values()) {
+      const flight = prop.flight;
+      if (prop.holder && !active.some(member => member.id === prop.holder)) {
+        const owner = room.members.get(prop.holder);
+        if (owner) owner.combat.prop = null;
+        prop.holder = null;
+      }
+      if (!flight || now < flight.start + flight.duration) continue;
+      delete prop.flight;
+      const { halfWidth, halfHeight } = furniture.get(prop.id);
+      const landing = { x: flight.groundX, y: flight.groundY + foot };
+      const hitWidth = (prop.powered ? halfWidth : 0) + 22;
+      const hitHeight = (prop.powered ? halfHeight : 0) + 22;
+      for (const target of active) {
+        if (target.id === flight.owner || !target.combat.health || target.combat.heldBy || target.pose.jump >= 18) continue;
+        if (Math.abs(target.pose.x - landing.x) <= hitWidth && Math.abs(target.pose.y - landing.y) <= hitHeight
+          && lineClear(landing, target.pose)) hit(room, target, prop.powered ? 20 : 15, "squash", now);
+      }
     }
     room.combat.effects = room.combat.effects.filter(zone => {
       const age = Math.max(0, now - zone.start), t = Math.min(1, age / zone.duration);
@@ -274,13 +411,20 @@ export function createLanCombat(map, settings, inHouse) {
   function sync(room, member, data, now) {
     member.pose.action = poses.has(data.action) ? data.action : null;
     member.pose.phase = clamp(data.phase, 1);
-    member.pose.carrying = data.carrying === true || Boolean(member.combat.hand);
+    member.pose.carrying = data.carrying === true || Boolean(member.combat.hand || member.combat.prop);
     if (Array.isArray(data.events)) {
       for (const event of data.events.slice(0, 8)) perform(room, member, event, now);
     }
     tick(room, now);
     return {
+      struggle: member.combat.struggle && {
+        id: member.combat.struggle.id, goal: escapeTurns,
+        turns: now - member.combat.struggle.last > turnWindow ? 0 : member.combat.struggle.turns
+      },
       combat: describe(member, now), ack: member.combat.sequence,
+      props: Array.from(room.combat.props.values(), ({ flight, ...prop }) => flight
+        ? { ...prop, flight: { x: flight.x, y: flight.y, duration: flight.duration, lift: flight.lift, age: now - flight.start } }
+        : prop),
       effects: room.combat.effects.map(({ previous, start, ...effect }) => ({ ...effect, age: Math.max(0, now - start) }))
     };
   }

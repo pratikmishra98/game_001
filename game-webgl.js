@@ -1,4 +1,6 @@
 (() => {
+  const fighter = RoomscapeCast.find(new URLSearchParams(location.search).get("fighter") || RoomscapeCast.selected().id);
+  const artist = RoomscapeCast.artist(fighter.id);
   const svg = document.querySelector("main > svg");
   const stick = document.getElementById("move-stick");
   const knob = document.getElementById("stick-knob");
@@ -11,6 +13,7 @@
   const moveOptions = [...movePicker.querySelectorAll("[data-move]")];
   const actionButton = document.getElementById("interaction-action");
   const actionIcon = document.getElementById("interaction-icon");
+  const liftButton = document.getElementById("lift-button");
   const gadgetButton = document.getElementById("gadget-button");
   const gadgetIcon = document.getElementById("gadget-icon");
   const tapasyaPicker = document.getElementById("tapasya-picker");
@@ -29,15 +32,18 @@
   const soundStatus = document.getElementById("sound-status");
   const errorBox = document.getElementById("load-error");
   const input = { x: 0, y: 0, pointerId: null, destination: null, keys: new Set() };
-  const zoomFactors = [1, 0.75, 0.5];
+  const zoomFactors = [1.5, 1, 0.75, 0.5, 2];
   const qualityProfiles = {
-    low: { maxResolution: 1, scale: 0.75, label: "Low" },
-    medium: { maxResolution: 1.5, scale: 1, label: "Medium" },
-    high: { maxResolution: 2, scale: 1, label: "High" }
+    low: { maxResolution: 1, scale: 0.75, fps: 30, label: "Low" },
+    medium: { maxResolution: 1.25, scale: 1, fps: 30, label: "Medium" },
+    high: { maxResolution: 2, scale: 1, fps: 60, label: "High" }
   };
+  const SOLO_IDLE_FPS = 12;
+  const INPUT_GRACE_MS = 750;
   const QUALITY_STORAGE_KEY = "roomscape-graphics-quality";
   const FLOOR_PATTERN_SIZE = 128;
   const FLOOR_REPEAT_SIZE = 48;
+  const floorRepeatSizes = { wood: 144, kitchen: 68, hall: 72, blue: 52, tile: 60 };
   const FULL_KICK_TAPS = 4;
   const FULL_KICK_WINDOW_MS = 750;
   const JUMP_DURATION = 0.52;
@@ -65,7 +71,7 @@
   const SLIP_DURATION = 1.12;
   const STINK_DURATION = 6;
   const SCUFFLE_DURATION = .96;
-  const DRAG_SPEED = 260;
+  const PACK_RUN_SPEED = 205;
   const indoorMaterials = new Set(["tile", "gym", "kitchen", "wood", "blue", "hall", "supply"]);
   // Procedural action poses update a canvas-backed GPU texture. Pace those uploads
   // for mobile GPUs; character movement and camera follow still update every tick.
@@ -86,27 +92,37 @@
     situps: ["effort", .5, .42],
     run: ["step-tile", .44, .31, 2]
   };
-  const footstepSounds = { grass: "step-grass", path: "step-grass", dirt: "step-grass", wood: "step-wood" };
+  const footstepSounds = { grass: "step-grass", path: "step-grass", dirt: "step-grass", wood: "step-wood", gym: "mat", kitchen: "step-tile", blue: "step-wood" };
   const strikeSounds = { punch: ["punch", .81], slap: ["slap", .71], "long-slap": ["slap", .9, .84], kick: ["kick", .78], "full-kick": ["kick", 1, .83] };
   const materialColors = {
     grass: ["#63aa5b", "#39894c", "#8cc76b"], path: ["#d9b987", "#bb9a69", "#e6cfaa"],
     paving: ["#bfc9d5", "#7f91a6", "#e7edf4"], parking: ["#50505c", "#f2e5d5", "#676876"],
     brick: ["#a7444b", "#692f3b", "#bd6460"], dirt: ["#98715e", "#bd9277", "#87614f"],
-    tile: ["#dce2e8", "#8191a3", "#f0f2f4"], wood: ["#d7a15f", "#a96e3e", "#e9bd7c"],
-    blue: ["#78a9ba", "#557d90", "#9bc7d2"], hall: ["#78c3fb", "#3978a2", "#d8efff"],
-    gym: ["#546570", "#293942", "#9fb5ba"], kitchen: ["#ede5cf", "#9ca48e", "#d1dccc"],
-    supply: ["#b5c3b8", "#748980", "#e2ddc5"]
+    tile: ["#92979c", "#596475", "#babebc"], wood: ["#916957", "#533c3f", "#b98260"],
+    blue: ["#577787", "#334c62", "#89a9ac"], hall: ["#908578", "#574e4e", "#b9aa93"],
+    gym: ["#404b5b", "#262f3c", "#79949f"], kitchen: ["#62847e", "#375953", "#92aca0"],
+    supply: ["#738985", "#495e5a", "#b4c4ae"]
   };
   let game, mapData, settings, catalog, objects = [], walls = [], player, playerSprite, playerShadow, camera, activeItem = null;
   let lanSession, syncLanPlayers;
-  let lanCombat, lanStagger, lanToss, lastLanReaction;
+  let lanCombat, lanHit, lanToss, lanLift, lastLanReaction;
+  const throwFlight = RoomscapeExplorer.throwFlight;
+  let reboundAge = throwFlight.rebound;
   let zoomStep = 0, lastPromptAt = 0;
+  try { zoomStep = Math.max(0, zoomFactors.indexOf(Number(localStorage.getItem("roomscape-zoom")))); } catch {}
+  function updateZoomLabel() {
+    const label = `${zoomFactors[zoomStep]}×`;
+    zoomButton.textContent = label;
+    zoomButton.setAttribute("aria-label", `Change camera zoom, currently ${label}`);
+  }
+  updateZoomLabel();
   let kickTapTimes = [], fullKickQueued = false;
   let practiceDummy, carriedDummy;
   let dummyFlight;
-  let carriedPot = null, carryablePots = [];
-  const potFlights = [];
-  const heldTarget = () => carriedPot?.item || (carriedDummy ? practiceDummy : lanSession?.playerPose(lanCombat?.hand));
+  let carriedProp = null, householdProps = new Map();
+  const propFlights = [];
+  const lanProps = new Map();
+  const heldTarget = () => carriedProp?.item || (carriedDummy ? practiceDummy : lanSession?.playerPose(lanCombat?.hand));
   let characterArt, characterSize, actionRenderer, actionTexture, characterAction;
   let longSlapRenderer, longSlapTexture;
   let characterTextures, playerBodyArt, playerBodyTexture;
@@ -139,7 +155,7 @@
   let playerHealth = PRACTICE_HEALTH;
   const meditating = () => characterAction?.key === "tapasya";
   const stationaryAction = () => meditating() || characterAction?.key === "potty";
-  const lanIncapacitated = () => Boolean(lanCombat && (lanCombat.health === 0 || lanCombat.heldBy || lanStagger || lanToss));
+  const lanIncapacitated = () => Boolean(lanCombat && (lanCombat.health === 0 || lanCombat.heldBy || lanToss));
   const playerBusy = () => playerSlip || playerExposure.knockedOut || stationaryAction() || lanIncapacitated();
   const practiceMoves = {
     slap: { reach: 44, speed: 135, damage: 7 },
@@ -150,6 +166,9 @@
   };
   const moveShortcuts = { punch: "J", slap: "F", kick: "K", puff: "G" };
   let qualityPreference = readQualityPreference(), activeQuality = "medium";
+  const pacer = new RoomscapeFramePacer();
+  let interactiveUntil = 0;
+  let stickBounds = null;
 
   function readQualityPreference() {
     try {
@@ -160,10 +179,7 @@
   function detectQuality() {
     const memory = Number(navigator.deviceMemory) || 0;
     const cores = Number(navigator.hardwareConcurrency) || 0;
-    if ((memory && memory <= 3) || (cores && cores <= 4)) return "low";
-    if ((memory && memory <= 6) || cores === 5) return "medium";
-    if (memory || cores) return "high";
-    return matchMedia("(pointer: coarse)").matches ? "medium" : "high";
+    return (memory && memory <= 3) || (cores && cores <= 4) ? "low" : "medium";
   }
   function resolutionScaleFor(profile) {
     const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
@@ -174,26 +190,29 @@
     if (!game?.scale?.gameSize) return;
     const renderScale = resolutionScaleFor(activeQuality);
     const host = game.canvas?.parentElement;
-    const bounds = host?.getBoundingClientRect();
-    const width = Math.max(1, Math.round((bounds?.width || window.innerWidth) * renderScale));
-    const height = Math.max(1, Math.round((bounds?.height || window.innerHeight) * renderScale));
+    // Use layout pixels before any browser magnification correction.
+    const width = Math.max(1, Math.round((host?.clientWidth || window.innerWidth) * renderScale));
+    const height = Math.max(1, Math.round((host?.clientHeight || window.innerHeight) * renderScale));
     if (game.scale.gameSize.width !== width || game.scale.gameSize.height !== height) {
       game.scale.resize(width, height);
     }
   }
   function chooseQuality(preference, save = true) {
+    pacer.resetLoad();
     qualityPreference = preference;
     activeQuality = preference === "auto" ? detectQuality() : preference;
     if (save) {
       try { localStorage.setItem(QUALITY_STORAGE_KEY, preference); } catch { /* Use this selection for the current page. */ }
     }
     qualityButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.quality === preference)));
+    updateGraphicsStatus();
+    applyQualityResolution();
+  }
+  function updateGraphicsStatus() {
     const profile = qualityProfiles[activeQuality];
     const renderScale = resolutionScaleFor(activeQuality);
-    graphicsStatus.textContent = preference === "auto"
-      ? `Auto · ${profile.label} · ${renderScale.toFixed(2)}× render resolution`
-      : `${profile.label} · ${renderScale.toFixed(2)}× render resolution`;
-    applyQualityResolution();
+    const summary = `${profile.label} · ${Math.round(pacer.target(profile.fps))} FPS target · ${renderScale.toFixed(2)}× resolution`;
+    graphicsStatus.textContent = qualityPreference === "auto" ? `Auto · ${summary}` : summary;
   }
   function updateSoundSetting() {
     soundToggle.setAttribute("aria-pressed", String(RoomscapeAudio.enabled));
@@ -202,7 +221,44 @@
 
   chooseQuality(qualityPreference, false);
   updateSoundSetting();
-  window.addEventListener("resize", applyQualityResolution);
+  function markInteractive() {
+    interactiveUntil = performance.now() + INPUT_GRACE_MS;
+  }
+
+  for (const event of ["keydown", "pointerdown", "click"]) {
+    window.addEventListener(event, markInteractive, { capture: true, passive: true });
+  }
+  // Safari may restore a magnified visual viewport after a reload or back
+  // navigation. Fit the game and its fixed controls together, leaving camera
+  // zoom and the canvas backing resolution independent of browser zoom.
+  const viewport = window.visualViewport;
+  function fitGameViewport() {
+    stickBounds = null;
+    const style = document.body.style;
+    if (viewport.scale > 1.001 && viewport.width && viewport.height) {
+      style.transformOrigin = "0 0";
+      style.width = `${viewport.width * viewport.scale}px`;
+      style.height = `${viewport.height * viewport.scale}px`;
+      style.transform = `translate(${viewport.pageLeft}px, ${viewport.pageTop}px) scale(${1 / viewport.scale})`;
+    } else if (style.transform) {
+      for (const key of ["transform", "transformOrigin", "width", "height"]) style[key] = "";
+    } else return;
+    if (game?.isBooted && game.canvas) {
+      applyQualityResolution();
+      game.scale.refresh();
+    }
+  }
+  if (viewport) {
+    viewport.addEventListener("resize", fitGameViewport);
+    viewport.addEventListener("scroll", fitGameViewport);
+    window.addEventListener("pageshow", fitGameViewport);
+    fitGameViewport();
+  }
+  window.addEventListener("resize", () => {
+    stickBounds = null;
+    markInteractive();
+    applyQualityResolution();
+  });
   soundToggle.addEventListener("click", () => {
     RoomscapeAudio.setEnabled(!RoomscapeAudio.enabled);
     updateSoundSetting();
@@ -291,7 +347,7 @@
     }
     if (crossing === "furniture") return true;
     for (const item of objects) {
-      if (item === ignoredItem || item === carriedPot?.item) continue;
+      if (item === ignoredItem || item._carrier || item === carriedProp?.item) continue;
       const box = item._bounds;
       if (!box || x + radius < box.left || x - radius > box.right || cy + radius < box.top || cy - radius > box.bottom) continue;
       if (pointInPolygon(x, cy, radius, item._points)) return false;
@@ -303,7 +359,7 @@
     if (activeItem) return activeItem;
     let nearest = null, best = Infinity;
     for (const item of objects) {
-      if (item._carryable) continue;
+      if (item._lightProp || item._carrier || item._airborne) continue;
       const asset = assetById(item.assetId);
       if (!asset?.interaction?.checkedAssetId || !assetById(asset.interaction.checkedAssetId)) continue;
       const x = item.x + item.width / 2, y = item.y + item.height * (asset.depthAnchor ?? 0.9);
@@ -334,7 +390,7 @@
     if (!actionRenderer || activeMeal || activeWorkout || activeItem || heldTarget() || jumpElapsed !== null) return null;
     let nearest = null, best = 26;
     for (const spot of kitchenSpots) {
-      if (spot.taken) continue;
+      if (spot.taken || propInMotion(spot.fixture)) continue;
       for (const stand of spot.stands) {
         const dx = stand.x - player.x, dy = stand.y - player.y;
         const distance = Math.hypot(dx, dy);
@@ -390,7 +446,7 @@
 
   function preparePlayerBody(fullness) {
     if (!fullness && !strengthLevel) return;
-    playerBodyArt = RoomscapeExplorer.createAtlas(fullness / FULLNESS_LIMIT, strengthLevel / STRENGTH_LIMIT, playerBodyArt?.canvas);
+    playerBodyArt = artist.createAtlas(fullness / FULLNESS_LIMIT, strengthLevel / STRENGTH_LIMIT, playerBodyArt?.canvas);
     if (playerBodyTexture) {
       playerBodyTexture.refresh();
       return;
@@ -432,7 +488,7 @@
       const kind = kinds[index % kinds.length];
       const { x, y } = transformPoint(bin, [.5, .36]);
       const sprite = scene.add.image(x, y, `gear:${kind}`).setDisplaySize(31, 24).setDepth(bin._restDepth + .1);
-      return { kind, sprite, stand: transformPoint(bin, [.5, 1.42]), taken: false };
+      return { kind, fixture: bin, x, y, sprite, stand: transformPoint(bin, [.5, 1.42]), taken: false };
     });
     const packSpots = (mapData.protectionPackSpots || []).flatMap(({ fixtureId, point, stand }) => {
       const fixture = objects.find(item => item.id === fixtureId);
@@ -446,7 +502,7 @@
       const [{ fixture, point, approach }] = packSpots.splice(index, 1);
       const { x, y } = transformPoint(fixture, point);
       const sprite = scene.add.image(x, y, `gear:${kind}`).setDisplaySize(26, 20).setDepth(fixture._restDepth + .1);
-      spots.push({ kind, sprite, stand: approach, taken: false });
+      spots.push({ kind, fixture, x, y, sprite, stand: approach, taken: false });
     }
     return spots;
   }
@@ -459,7 +515,7 @@
     const { x, y } = transformPoint(island, [.95, .19]);
     const depth = island._restDepth + .15;
     const sprite = scene.add.image(x, y, "gear:knife").setDisplaySize(29, 22).setDepth(depth);
-    knifePickup = { kind: "knife", sprite, stand, x, y, depth, taken: false };
+    knifePickup = { kind: "knife", fixture: island, sprite, stand, x, y, depth, taken: false };
     supplySpots.push(knifePickup);
     scene.textures.addCanvas("knife-pocket", RoomscapeSupply.createKnifePocketTexture());
     knifePocketSprite = scene.add.image(0, 0, "knife-pocket").setDisplaySize(13, 14).setVisible(false);
@@ -469,7 +525,7 @@
     if (heldGear || activeMeal || activeWorkout || activeItem || heldTarget() || jumpElapsed !== null || springDash) return null;
     let nearest = null, best = 26;
     for (const spot of supplySpots) {
-      if (spot.taken) continue;
+      if (spot.taken || propInMotion(spot.fixture)) continue;
       const dx = spot.stand.x - player.x, dy = spot.stand.y - player.y;
       const distance = Math.hypot(dx, dy);
       if (distance >= best || ![.25, .5, .75, 1].every(t => canOccupy(player.x + dx * t, player.y + dy * t))) continue;
@@ -500,7 +556,7 @@
     gadgetButton.hidden = false;
     if (kind === "long-slap") {
       if (!longSlapRenderer) {
-        longSlapRenderer = RoomscapeExplorer.createActionRenderer(practiceMoves["long-slap"].reach / characterSize.height);
+        longSlapRenderer = artist.createActionRenderer(practiceMoves["long-slap"].reach / characterSize.height);
         longSlapTexture = characterTextures.addCanvas("explorer-long-slap", longSlapRenderer.canvas);
       }
       const slap = moveOptions.find(option => option.dataset.move === "slap");
@@ -568,16 +624,13 @@
       if (!tapasyaPicker.open) requestGesture("slap");
       return;
     }
-    if (!heldGear || activeWorkout || activeMeal || activeItem || characterAction || jumpElapsed !== null || springDash || scuffle || carriedPot || playerSlip || tapasyaPicker.open || throwDrag) return;
+    if (!heldGear || activeWorkout || activeMeal || activeItem || characterAction || jumpElapsed !== null || springDash || scuffle || carriedProp || playerSlip || tapasyaPicker.open || throwDrag) return;
     if (heldGear === "protection") {
       const room = floorAt(player.x, player.y - settings.player.collision.footOffset);
       const peer = room && indoorMaterials.has(room.material) && (lanSession?.playerPose(lanCombat?.hand)
         || lanSession?.nearest(player, 43, target => floorAt(target.x, target.y - settings.player.collision.footOffset) === room
           && canOccupy((player.x + target.x) / 2, (player.y + target.y) / 2)));
-      if (peer && !carriedDummy) {
-        lanSession.queue("protection", { target: peer.id });
-        RoomscapeAudio.play("cloth", .8, 1.22);
-      } else if (lanCombat?.hand || !startScuffle()) { updateAction(); return; }
+      if (!startScuffle(carriedDummy ? null : peer)) { updateAction(); return; }
     } else if (heldTarget()) {
       return;
     } else if (heldGear === "knife") {
@@ -600,7 +653,7 @@
       lanSession?.queue("shield");
       showGadgetNotice("Cushion shield up");
     } else if (heldGear === "slippers") {
-      RoomscapeAudio.play("spring", .77);
+      RoomscapeAudio.play("dash", .7);
       springDash = { x: throwAim.x, y: throwAim.y, remaining: SPRING_DURATION };
       input.destination = null;
       showGadgetNotice("Spring dash");
@@ -651,40 +704,42 @@
     return fallback;
   }
 
-  function startScuffle() {
-    const target = practiceDummy;
+  function startScuffle(peer) {
+    const target = peer || practiceDummy;
     const foot = settings.player.collision.footOffset;
     const room = floorAt(player.x, player.y - foot);
     if (!room || !indoorMaterials.has(room.material)) {
       showGadgetNotice("Use the pack inside a room");
       return false;
     }
-    const dx = target && target.x - player.x, dy = target && target.y - player.y;
-    const distance = Math.hypot(dx, dy);
-    if (!target || !target.health || dummyFlight || target.slip || target.reaction?.squash || (!carriedDummy && (distance > 43
-      || floorAt(target.x, target.y - foot) !== room || !canOccupy(player.x + dx / 2, player.y + dy / 2)))) {
-      showGadgetNotice("Get close to Dani");
+    const lifted = peer ? lanCombat?.hand === peer.id : Boolean(carriedDummy);
+    if (lanCombat?.hand && !peer) return false;
+    if (!lifted && (peer ? !canGrabPeer(peer) : !target?.health || dummyFlight || target.slip
+      || target.reaction?.squash || Math.hypot(target.x - player.x, target.y - player.y) > 43
+      || floorAt(target.x, target.y - foot) !== room || !canOccupy((player.x + target.x) / 2, (player.y + target.y) / 2))) {
+      showGadgetNotice("Get closer to a player");
       return false;
     }
+    // Reserve room to set the passenger down when the dust clears.
     const spacing = Math.max(24, settings.player.collision.radius * 2);
-    const offsets = carriedDummy
-      ? [[playerSprite.flipX ? spacing : -spacing, 0], [0, spacing], [0, -spacing], [playerSprite.flipX ? -spacing : spacing, 0]]
-      : [[dx, dy]];
-    for (const [x, y] of offsets) {
-      if (floorAt(player.x + x, player.y + y - foot) !== room || !canOccupy(player.x + x, player.y + y)) continue;
-      const route = findScuffleRoute(player, x, y, room);
+    const side = playerSprite.flipX ? spacing : -spacing;
+    const offsets = peer ? [[0, 0]] : [[side, 0], [0, spacing], [0, -spacing], [-side, 0]];
+    for (const [dx, dy] of offsets) {
+      const route = findScuffleRoute(player, dx, dy, room);
       if (!route) continue;
-      scuffle = { route, dx: x, dy: y, elapsed: 0, covered: false };
-      carriedDummy = null;
-      target.reaction = null;
-      practiceCounter = 0;
-      shieldTime = 0;
+      scuffle = { route, dx, dy, elapsed: 0, travel: 0, covered: false, peerId: peer?.id, lifted };
+      running = false;
+      runBlend = 0;
       input.destination = null;
-      target.x = player.x + x;
-      target.y = player.y + y;
-      target.label.setVisible(false);
-      target.sprite.setFrame(target.idleFrame).setOrigin(.5, .76)
-        .setPosition(target.x, target.y - 5).setAngle(x < 0 ? 75 : -75).setTint(0x9ed4ff).setDepth(9999);
+      if (!peer) {
+        target.reaction = null;
+        target.label.setVisible(false);
+        practiceCounter = 0;
+      }
+      if (!lifted) {
+        playerSprite.setFlipX(target.x < player.x);
+        playCharacterAction("grab", target);
+      }
       RoomscapeAudio.play("cloth", .8, 1.22);
       return true;
     }
@@ -692,14 +747,46 @@
     return false;
   }
 
+  function finishScuffle() {
+    scuffle = null;
+    running = false;
+    runBlend = 0;
+    lastDrawnFrame = -1;
+    input.destination = null;
+    updateAction();
+  }
+
   function updateScuffle(dt) {
     const action = scuffle;
     const target = practiceDummy;
+    if (characterAction) updateCharacterAction(dt);
+    if (action.peerId) {
+      // Wait for the normal multiplayer grab to be acknowledged. A joystick
+      // escape, disconnect or interrupted grab must also stop the corner run.
+      if (lanCombat?.hand !== action.peerId) {
+        action.elapsed += dt;
+        if (action.lifted || action.elapsed > 1.5) finishScuffle();
+        return;
+      }
+      action.lifted = true;
+      action.elapsed = 0;
+    } else if (!action.covered) {
+      if (characterAction) updateCarriedDummy(dt);
+      if (!carriedDummy && !characterAction) {
+        target.label.setVisible(true);
+        finishScuffle();
+        return;
+      }
+    }
+    if (characterAction) return;
     if (action.route.length) {
       const next = action.route[0];
       const dx = next.x - player.x, dy = next.y - player.y;
       const distance = Math.hypot(dx, dy);
-      const step = DRAG_SPEED * dt;
+      action.travel += dt;
+      const speed = PACK_RUN_SPEED * Math.min(1, .32 + action.travel * 5,
+        action.route.length > 1 ? 1 : .35 + distance / 38);
+      const step = speed * dt;
       if (distance <= step) {
         player.setPosition(next.x, next.y);
         action.route.shift();
@@ -708,17 +795,31 @@
       }
       if (Math.abs(dx) > 2) playerSprite.setFlipX(dx < 0);
       running = true;
-      runTime += dt;
-      target.x = player.x + action.dx;
-      target.y = player.y + action.dy;
-      target.sprite.setPosition(target.x, target.y - 5 + Math.sin(runTime * 32) * 2);
+      const beat = Math.floor(runTime * 6);
+      runTime += dt * speed / 155;
+      if (Math.floor(runTime * 6) !== beat) playFootstep();
+      if (!action.peerId) updateCarriedDummy(dt);
+      return;
+    }
+    running = false;
+    if (action.peerId) {
+      // The other device reports its carrier's position on the next sync.
+      const passenger = lanSession.playerPose(action.peerId);
+      action.settle = (action.settle || 0) + dt;
+      if (passenger && Math.hypot(passenger.x - player.x, passenger.y - player.y) < 18 && action.settle >= .18) {
+        lanSession.queue("protection", { target: action.peerId });
+        finishScuffle();
+      } else if (action.settle > 1.5) finishScuffle();
       return;
     }
     if (!action.covered) {
       action.covered = true;
+      carriedDummy = null;
+      target.x = player.x + action.dx;
+      target.y = player.y + action.dy;
       playerSprite.setVisible(false);
       target.sprite.setVisible(false);
-      RoomscapeAudio.play("scuffle-yelp", .82);
+      RoomscapeAudio.play("corner-pop", .85);
     }
     action.elapsed += dt;
     const t = action.elapsed / SCUFFLE_DURATION;
@@ -735,16 +836,12 @@
     scuffleCloud.setVisible(false);
     scuffleStars.setVisible(false);
     playerSprite.setVisible(true);
-    target.sprite.setOrigin(.5, 1).setPosition(target.x, target.y).setAngle(0).setVisible(true);
+    target.sprite.setFrame(target.idleFrame).setOrigin(.5, 1).setPosition(target.x, target.y)
+      .setFlipX(target.x > player.x).setAngle(0).setDepth(9999).setVisible(true);
     target.label.setPosition(target.x, target.y - target.height - 4).setVisible(true);
     target.reaction = { elapsed: 0, duration: .45, vx: 0, vy: 0, direction: 1 };
-    scuffle = null;
-    running = false;
-    runBlend = 0;
-    lastDrawnFrame = -1;
-    input.destination = null;
     RoomscapeAudio.play("spring", .46, 1.28);
-    updateAction();
+    finishScuffle();
   }
 
   function updateSupplyGear(dt) {
@@ -774,11 +871,12 @@
   function updateWorkoutPanel(station, kitchenSpot, supplySpot) {
     const complete = !activeWorkout && performance.now() < workoutFinishedUntil;
     const meal = activeMeal && (activeMeal.kind === "milk" ? "Drinking milk" : `Eating ${RoomscapeKitchen.foods[activeMeal.kind].toLowerCase()}`);
-    const text = meal || activeWorkout?.item._workout.exercise.name || (kitchenSpot && kitchenLabel(kitchenSpot))
+    const text = (throwLock && lanCombat?.hand && `Locked · ${throwLock.name}`) || meal || activeWorkout?.item._workout.exercise.name || (kitchenSpot && kitchenLabel(kitchenSpot))
       || (performance.now() < gadgetNoticeUntil && gadgetNotice)
       || (!characterAction && heldTarget() && (throwDrag ? "Release to throw" : "Drag Throw to aim"))
       || (supplySpot && `Take ${RoomscapeSupply.gear[supplySpot.kind].name.toLowerCase()}`)
       || (complete ? workoutResult : station?._workout.exercise.name);
+    workoutPanel.classList.toggle("locked", Boolean(throwLock && lanCombat?.hand));
     workoutPanel.hidden = !text;
     workoutProgress.hidden = !activeWorkout;
     if (text && workoutLabel.textContent !== text) workoutLabel.textContent = text;
@@ -788,11 +886,17 @@
     pottyButton.hidden = fullnessLevel < FULLNESS_LIMIT;
     pottyButton.disabled = !canDropPottyTrap();
     gadgetButton.disabled = meditating() || playerExposure.knockedOut || lanIncapacitated();
+    liftButton.hidden = true;
     if (scuffle || playerBusy()) {
       actionButton.disabled = attackButton.disabled = jumpButton.disabled = true;
       contextAction = null;
       workoutPanel.hidden = workoutProgress.hidden = !meditating();
-      if (meditating()) {
+      if (lanCombat?.heldBy && grip) {
+        workoutPanel.hidden = workoutProgress.hidden = false;
+        workoutLabel.textContent = "Wiggle stick to escape";
+        workoutProgress.setAttribute("aria-label", "Escape progress");
+        workoutProgress.value = grip.turns / grip.goal;
+      } else if (meditating()) {
         workoutLabel.textContent = "Tapasya";
         workoutProgress.setAttribute("aria-label", "Tapasya progress");
         workoutProgress.value = characterAction.elapsed / RoomscapeExplorer.actions.tapasya.duration;
@@ -805,19 +909,28 @@
     const station = activeWorkout?.item || nearestWorkout();
     const kitchenSpot = !station && !characterAction ? nearestKitchenSpot() : null;
     const supplySpot = !station && !kitchenSpot && !characterAction ? nearestSupplySpot() : null;
-    const pot = !station && !kitchenSpot && !supplySpot ? nearestPot() : null;
-    const peer = !station && !kitchenSpot && !supplySpot && !pot && actionRenderer && !held && !activeItem ? nearestLanGrab() : null;
-    const dummy = !peer && !station && !kitchenSpot && !supplySpot && !pot && actionRenderer && !held && !activeItem && canReachDummy() ? practiceDummy : null;
-    const item = !station && !kitchenSpot && !supplySpot && !pot && !dummy && !peer && !held ? nearestSearchable() : null;
+    const nearbyProp = nearestProp();
+    const peer = !station && !kitchenSpot && !supplySpot && actionRenderer && !held && !activeItem ? nearestLanGrab() : null;
+    const prop = !peer && !station && !kitchenSpot && !supplySpot ? nearbyProp : null;
+    if (nearbyProp && !prop && !characterAction && (peer || strengthLevel === STRENGTH_LIMIT)) {
+      const name = nearbyProp.name || assetById(nearbyProp.assetId).name;
+      const label = `Lift ${name}`;
+      liftButton.hidden = false;
+      liftButton.title = label;
+      if (liftButton.getAttribute("aria-label") !== label) liftButton.setAttribute("aria-label", label);
+    }
+    const dummy = !peer && !station && !kitchenSpot && !supplySpot && !prop && actionRenderer && !held && !activeItem && canReachDummy() ? practiceDummy : null;
+    const item = !station && !kitchenSpot && !supplySpot && !prop && !dummy && !peer && !held ? nearestSearchable() : null;
     const asset = item && assetById(item.assetId);
     const mode = kitchenSpot ? kitchenMode(kitchenSpot) : supplySpot ? "supply" : activeWorkout ? "stop" : station ? "workout" : held ? "throw" : activeItem ? "done" : item ? "check" : "grab";
-    const target = station || kitchenSpot || supplySpot || item || pot || peer || dummy || held;
+    const target = station || kitchenSpot || supplySpot || item || prop || peer || dummy || held;
     const label = kitchenSpot ? kitchenLabel(kitchenSpot) : {
       throw: "Throw", grab: "Grab", check: asset?.interaction?.actionLabel || "Check", done: "Done",
       workout: station?._workout.exercise.name, stop: "Stop exercise",
       supply: supplySpot && `Take ${RoomscapeSupply.gear[supplySpot.kind].name.toLowerCase()}`
     }[mode];
-    const targetName = item ? item.name || asset.name : target?._carryable ? "plant" : target?.combat ? target.name : target === practiceDummy && target ? "Dani" : "";
+    const targetName = target?._sprite ? target.name || assetById(target.assetId)?.name
+      : target?.combat ? target.name : target === practiceDummy && target ? "Dani" : "";
     const available = Boolean(target && !characterAction && !activeMeal);
     if (contextAction?.mode !== mode || contextAction.target !== target || contextAction.available !== available) {
       contextAction = { mode, target, available };
@@ -825,32 +938,34 @@
       actionIcon.setAttribute("href", `#hud-${mode}`);
       const accessibleLabel = targetName ? `${label} ${targetName}` : label;
       actionButton.setAttribute("aria-label", accessibleLabel);
-      actionButton.title = mode === "throw" ? `${accessibleLabel} · Drag to aim or tap to throw` : accessibleLabel;
+      actionButton.title = mode === "throw"
+        ? `${accessibleLabel} · Tap a player or landing spot, or drag to aim`
+        : accessibleLabel;
       actionButton.setAttribute("aria-keyshortcuts", station || item || kitchenSpot || supplySpot ? "E" : "Q");
     }
     attackButton.disabled = Boolean(activeWorkout || activeMeal || activeItem || held);
     updateWorkoutPanel(characterAction ? null : station, kitchenSpot, supplySpot);
   }
   function updateTargetMarker() {
-    const target = contextAction?.available && contextAction.target;
+    const target = input.destination?.target || (contextAction?.available && contextAction.target);
     if (!target || activeWorkout || heldTarget() || characterAction || (target === practiceDummy && dummyFlight)) {
       targetMarker.setVisible(false);
       return;
     }
     if (target === practiceDummy || target.combat) {
       targetMarker.setPosition(target.x, target.y - 3).setDisplaySize(27, 11).setVisible(true);
-    } else if (contextAction.mode === "workout") {
+    } else if (target._workout) {
       const { x, y } = target._workout.stand;
       targetMarker.setPosition(x, y - settings.player.collision.footOffset).setDisplaySize(28, 13).setVisible(true);
-    } else if (contextAction.mode === "supply") {
+    } else if (target.stand) {
       const { x, y } = target.stand;
       targetMarker.setPosition(x, y - settings.player.collision.footOffset).setDisplaySize(24, 11).setVisible(true);
-    } else if (target._carryable) {
-      const { x, y } = potGround(target);
-      targetMarker.setPosition(x, y).setDisplaySize(24, 12).setVisible(true);
+    } else if (target._sprite && (input.destination || contextAction.mode === "grab")) {
+      const { x, y } = propGround(target);
+      targetMarker.setPosition(x, y).setDisplaySize(Math.min(56, target.width), 13).setVisible(true);
     } else if (target.fixture) {
-      const point = contextAction.mode === "open" ? target.stands[0] : target;
-      const y = point.y + (contextAction.mode === "open" ? -settings.player.collision.footOffset : 8);
+      const point = kitchenMode(target) === "open" ? target.stands[0] : target;
+      const y = point.y + (kitchenMode(target) === "open" ? -settings.player.collision.footOffset : 8);
       targetMarker.setPosition(point.x, y).setDisplaySize(22, 10).setVisible(true);
     } else {
       const asset = assetById(target.assetId);
@@ -874,17 +989,17 @@
     throwGuide.setPosition(startX, startY);
     if (throwGuide.visible && now - lastThrowGuideAt < 34) return;
     lastThrowGuideAt = now;
-    const aim = characterAction?.aim || carryAim;
     const heldPeer = held?.combat;
+    const aim = characterAction?.aim || (heldPeer ? playerThrowAim(carryAim, throwDrag?.manual) : carryAim);
     const sprite = aimingKnife ? knifePocketSprite : heldPeer
       ? { x: player.x, y: player.y - jumpHeight - characterSize.height }
       : held === practiceDummy ? held.sprite : held._sprite;
     const other = held !== practiceDummy && (dummyFlight || practiceDummy);
-    const preview = [aimingKnife ? knifePickup : held, startX, startY, sprite.x, sprite.y, aim.x, aim.y, other?.x, other?.y, Boolean(dummyFlight)];
+    const preview = [aimingKnife ? knifePickup : heldPeer ? held.id : held, startX, startY, sprite.x, sprite.y, aim.x, aim.y, aim.distance, aim.lockId, other?.x, other?.y, Boolean(dummyFlight)];
     if (throwGuide.visible && lastThrowPreview && preview.every((value, i) => value === lastThrowPreview[i])) return;
     lastThrowPreview = preview;
     const landing = aimingKnife ? traceKnife(player.x, player.y, aim, KNIFE_RANGE)
-      : held === practiceDummy || heldPeer ? findThrowLanding(aim, Boolean(heldPeer)) : findPotLanding(held, aim);
+      : held === practiceDummy || heldPeer ? findThrowLanding(aim, Boolean(heldPeer)) : findPropLanding(held, aim);
     const knifeHeight = characterSize.height * .52;
     const endX = landing ? (landing.impact?.x ?? landing.x) - startX : aim.x * 42;
     const endY = landing?.impact ? landing.impact.y - foot - startY
@@ -892,11 +1007,11 @@
     const arcX = aimingKnife ? 0 : sprite.x - startX;
     const arcY = aimingKnife ? foot - knifeHeight : sprite.y - startY;
     const dx = endX - arcX, dy = endY - arcY;
-    const color = landing?.impact || landing?.target ? 0x9de7c8 : landing && !landing.stopped ? 0xffd166 : 0xf58091;
+    const color = aim.lockId || landing?.impact || landing?.target ? 0x9de7c8 : landing && !landing.stopped ? 0xffd166 : 0xf58091;
     const opacity = landing ? .96 : .62;
-    const lift = aimingKnife ? 0 : 24 + 12 * Math.abs(aim.y);
+    const lift = aimingKnife ? 0 : heldPeer ? characterSize.height * .83 : carriedProp?.powered ? 70 : 24 + 12 * Math.abs(aim.y);
     // A slight side bend keeps the arc legible when its height and depth project onto the same line.
-    const sideBend = aimingKnife ? 0 : 13 * Math.abs(aim.y) * (aim.y < 0 ? -1 : 1);
+    const sideBend = aimingKnife ? 0 : (aim.lockId ? 32 : 13) * Math.abs(aim.y) * (aim.y < 0 ? -1 : 1);
     const arcPoint = (t) => {
       const bow = 4 * t * (1 - t);
       return { x: arcX + dx * t + sideBend * bow, y: arcY + dy * t - lift * bow };
@@ -938,9 +1053,10 @@
     if (!checked) return;
     RoomscapeAudio.play("cloth", .55);
     activeItem = item; item._sprite.setTexture(`asset:${checked.id}`);
-    input.destination = null; input.x = input.y = 0; updateAction();
+    input.destination = null; resetStick(); updateAction();
   }
   function requestContextAction() {
+    input.destination = null;
     if (actionButton.disabled || characterAction || springDash) return;
     const { mode, target } = contextAction;
     if (target?.fixture && nearestKitchenSpot() === target) useKitchenSpot(target);
@@ -984,7 +1100,8 @@
       if (refreshedStrength) strengthSpent = 0;
       if (usedFullness) fullnessLevel--;
       if (gainedStrength || usedFullness) preparePlayerBody(fullnessLevel);
-      workoutResult = gainedStrength ? `+1 Strength · ${strengthLevel}/${STRENGTH_LIMIT}`
+      workoutResult = gainedStrength ? strengthLevel === STRENGTH_LIMIT
+        ? "Full strength · Lift furniture" : `+1 Strength · ${strengthLevel}/${STRENGTH_LIMIT}`
         : refreshedStrength ? "Strength refreshed" : exercise.strength ? "Strength maxed" : "Set complete";
     }
     RoomscapeAudio.play(complete ? "reward" : "click", .59);
@@ -1008,6 +1125,14 @@
   }
 
   function playCharacterAction(key, target = null, aim = null) {
+    input.destination = null;
+    const move = practiceMoves[key];
+    if (move && lanSession) {
+      target ||= lanSession.nearest(player, move.reach + .01, other =>
+        Math.abs(other.jump - jumpHeight) <= 24 && Math.abs(other.y - player.y) <= (move.halfWidth ?? move.reach)
+        && clearAim(other));
+      if (target) playerSprite.setFlipX(target.x < player.x);
+    }
     characterAction = { key, target, aim, elapsed: 0, contacted: false };
     lastDrawnFrame = -1;
     updateAction();
@@ -1040,12 +1165,12 @@
     }
   }
 
-  function clearGroundReach(dx, dy, length) {
-    const groundY = player.y - settings.player.collision.footOffset;
+  function clearGroundReach(dx, dy, length, from = player) {
+    const groundY = from.y - settings.player.collision.footOffset;
     let clear = 0;
     while (clear < length) {
       const next = Math.min(length, clear + 8);
-      if (!clearGround(player.x + dx * next, groundY + dy * next, 5, "furniture")) break;
+      if (!clearGround(from.x + dx * next, groundY + dy * next, 5, "furniture")) break;
       clear = next;
     }
     return clear;
@@ -1109,46 +1234,115 @@
     playerHealthLabel.hidden = false;
   }
 
-  function receiveLanCombat(state) {
+  let grip, lastStroke;
+  function trackStruggle() {
+    if (!grip || !lanCombat?.heldBy) return;
+    const { x, y } = input;
+    const length = Math.hypot(x, y);
+    if (length < .7) return;
+    const now = performance.now();
+    // Send distinct directions, not every pointermove. The server checks
+    // direction changes and timing against the current grab.
+    if (lastStroke && now - lastStroke.time < 450 &&
+        lastStroke.x * x + lastStroke.y * y > -.5 * length) return;
+    lastStroke = { x: x / length, y: y / length, time: now };
+    lanSession.queue("struggle", { grip: grip.id, x, y });
+  }
+
+  function stepAside(dx, dy) {
+    const distance = 2 * settings.player.collision.radius + 4;
+    const aim = Math.atan2(dy, dx);
+    for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
+      const angle = aim + turn * Math.PI / 4;
+      const x = distance * Math.cos(angle), y = distance * Math.sin(angle);
+      if (![.25, .5, .75, 1].every(t => canOccupy(player.x + x * t, player.y + y * t))) continue;
+      if (!hasBodyRoom(player.x + x, player.y + y, practiceDummy) ||
+          !lanSession.canMove(player, player.x + x, player.y + y, distance - 4)) continue;
+      player.setPosition(player.x + x, player.y + y);
+      break;
+    }
+  }
+
+  function stepOutOfGrab(dx, dy) {
+    stepAside(dx, dy);
+    reboundAge = 0;
+    RoomscapeAudio.play("escape", .6);
+    showGadgetNotice("Broke free!");
+  }
+
+  function receiveLanCombat(state, struggle) {
     const previous = lanCombat;
     lanCombat = state;
+    if (state.hand !== previous?.hand) throwLock = null;
+    if (grip?.id !== struggle?.id) lastStroke = null;
+    grip = struggle;
     if (!previous || previous.health !== state.health) setPlayerHealth(state.health);
     if (state.hand && state.hand !== previous?.hand) {
       Object.assign(carryAim, { x: playerSprite.flipX ? -1 : 1, y: 0 });
-      RoomscapeAudio.play("effort", .6, 1.18);
+      RoomscapeAudio.play("grab", .54, .95);
     }
     const reaction = state.reaction;
     const fresh = reaction && reaction.id !== lastLanReaction;
     if (fresh) {
       lastLanReaction = reaction.id;
-      if (reaction.kind === "block") {
+      if (reaction.kind === "escape") {
+        if (previous?.heldBy && !state.heldBy) stepOutOfGrab(reaction.dx, reaction.dy);
+      } else if (reaction.kind === "block") {
         shieldTime = 0;
         RoomscapeAudio.play("squash", .68, 1.25);
         showGadgetNotice("Cushion blocked the hit");
       } else if (reaction.kind === "slip") {
-        playerSlip = beginSlip(playerSprite, throwAim.x, throwAim.y);
+        lanHit = { ...reaction, slip: beginSlip(playerSprite, throwAim.x, throwAim.y) };
+        playerSprite.y = -jumpHeight;
         playerStink = STINK_DURATION;
       } else if (reaction.kind === "throw" && reaction.landing && canOccupy(reaction.landing.x, reaction.landing.y)) {
+        lanHit = null;
         lanToss = { fromX: player.x, fromY: player.y, ...reaction.landing, age: 0 };
         RoomscapeAudio.play("swish", .72);
       } else if (reaction.kind !== "gag") {
-        const duration = reaction.kind === "scuffle" ? .96 : reaction.kind === "squash" ? .6 : .29;
-        lanStagger = { ...reaction, age: 0, duration };
-        RoomscapeAudio.play(reaction.kind === "scuffle" ? "scuffle-yelp" : "punch", .58);
+        const duration = reaction.kind === "hit" ? RoomscapeExplorer.recoil.duration
+          : reaction.kind === "scuffle" ? .96 : reaction.kind === "squash" ? .6 : .29;
+        lanHit = { ...reaction, age: 0, duration };
+        if (reaction.kind === "scuffle") {
+          if (previous?.heldBy && !state.heldBy) stepAside(playerSprite.flipX ? -1 : 1, 0);
+        } else RoomscapeAudio.play("punch", .58);
       } else {
         RoomscapeAudio.play("effort", .34, 1.17);
       }
     }
-    if (lanIncapacitated() || playerSlip) {
-      if (!previous || fresh || state.heldBy !== previous.heldBy) {
-        if (activeWorkout) endWorkout();
-        if (tapasyaPicker.open) tapasyaPicker.close();
-        activeMeal = null;
+    const heldChanged = state.heldBy !== previous?.heldBy;
+    if (heldChanged) {
+      lanLift = null;
+      if (state.heldBy) {
+        lanHit = lanToss = null;
+        reboundAge = throwFlight.rebound;
+      } else if (previous?.heldBy) {
+        if (lanToss) {
+          Object.assign(lanToss, { angle: playerSprite.angle, origin: playerSprite.originY,
+            offsetX: playerSprite.x, offsetY: playerSprite.y });
+        }
+        playerSprite.setOrigin(.5, 1).setPosition(0, 0).setAngle(0);
+      }
+    }
+    const incapacitated = lanIncapacitated();
+    if ((incapacitated && (!previous || fresh || heldChanged)) || (fresh && lanHit?.id === reaction.id)) {
+      if (activeWorkout) endWorkout();
+      if (tapasyaPicker.open) tapasyaPicker.close();
+      activeMeal = null;
+      // Trade blows without cancelling a swing that has not reached contact yet.
+      if (incapacitated || reaction?.kind !== "hit" || stationaryAction()) {
         characterAction = null;
         fullKickQueued = false;
         kickTapTimes = [];
         attackButton.classList.remove("kick-control-full");
+      }
+      if (!incapacitated && activeItem) {
+        activeItem._sprite.setTexture(`asset:${activeItem.assetId}`);
+        activeItem = null;
+      }
+      if (incapacitated) {
         springDash = null;
+        playerSlip = null;
         // Resolve an in-progress vault before interrupting the character in midair.
         if (jumpCrossing && !canOccupy(player.x, player.y)) player.setPosition(jumpCrossing.startX, jumpCrossing.startY);
         jumpCrossing = null;
@@ -1158,7 +1352,12 @@
         playerSprite.setPosition(0, 0);
         running = false;
         runBlend = 0;
-        clearMovementInput();
+        if (state.heldBy && state.health) {
+          finishThrowDrag();
+          input.destination = null;
+          input.keys.clear();
+          trackStruggle();
+        } else clearMovementInput();
       }
     }
     if (previous?.heldBy && !state.heldBy && !lanToss && !canOccupy(player.x, player.y)) {
@@ -1169,48 +1368,67 @@
 
   function updateLanCombat(dt) {
     if (!lanCombat) return false;
+    if (reboundAge < throwFlight.rebound) {
+      reboundAge = lanHit || jumpElapsed !== null || activeWorkout || playerSlip || lanIncapacitated()
+        ? throwFlight.rebound : reboundAge + dt;
+    }
     if (lanCombat.heldBy) {
-      const holder = lanSession.playerPose(lanCombat.heldBy);
-      if (holder) player.setPosition(holder.x, holder.y);
-      playerSprite.y = -characterSize.height * .92;
-      playerSprite.setAngle(86);
+      const holder = lanSession.renderedPose(lanCombat.heldBy);
+      if (holder) {
+        lanLift ??= RoomscapeLanGame.startLift(player.x - holder.x, player.y - holder.y + holder.jump, characterSize.height);
+        player.setPosition(holder.x, holder.y);
+        RoomscapeLanGame.drawLift(playerSprite, lanLift, 0, -holder.jump, characterSize.height,
+          holder.target.flip, performance.now());
+      }
       return true;
     }
     if (lanToss) {
       const toss = lanToss;
-      toss.age = Math.min(.43, toss.age + dt);
-      const t = toss.age / .43;
+      toss.age = Math.min(throwFlight.duration, toss.age + dt);
+      const t = toss.age / throwFlight.duration;
       player.setPosition(toss.fromX + (toss.x - toss.fromX) * t, toss.fromY + (toss.y - toss.fromY) * t);
-      playerSprite.y = -(1 - t) * characterSize.height * .92 - 90 * t * (1 - t);
-      playerSprite.setAngle(Math.sin(Math.PI * t) * 65);
+      playerSprite.setOrigin(.5, toss.origin ?? .51);
+      throwFlight.draw(playerSprite, characterSize.height, (toss.offsetX ?? 0) * (1 - t), 0,
+        -(toss.offsetY ?? -characterSize.height), toss.angle ?? 88, t);
       if (t === 1) {
         lanToss = null;
+        playerSprite.setOrigin(.5, 1).setPosition(0, 0).setAngle(0);
+        reboundAge = 0;
         RoomscapeAudio.play("land", .78);
+        RoomscapeAudio.play("spring", .36, 1.32);
         updateAction();
       }
       return true;
     }
-    if (lanStagger) {
-      const hit = lanStagger;
-      hit.age = Math.min(hit.duration, hit.age + dt);
-      const remaining = 1 - hit.age / hit.duration;
-      if (hit.speed) {
-        const step = hit.speed * remaining * dt;
-        const x = player.x + hit.dx * step, y = player.y + hit.dy * step;
-        if (hasBodyRoom(x, player.y, practiceDummy)) player.x = x;
-        if (hasBodyRoom(player.x, y, practiceDummy)) player.y = y;
-      }
-      const swing = Math.sin(Math.PI * remaining);
-      playerSprite.setAngle((hit.dx || 0) * swing * 15);
-      playerSprite.y = -3 * swing;
-      if (!remaining) {
-        lanStagger = null;
-        updateAction();
-      }
+    if (lanCombat.health === 0) {
+      advanceLanHit(dt, practiceDummy);
       return true;
     }
-    if (playerSprite.y && jumpElapsed === null && !activeWorkout && !playerSlip) playerSprite.setPosition(0, 0).setAngle(0);
-    return lanCombat.health === 0;
+    if (!lanHit && jumpElapsed === null && !activeWorkout && !playerSlip && (playerSprite.y || playerSprite.angle)) {
+      playerSprite.setPosition(0, 0).setAngle(0);
+    }
+    return false;
+  }
+
+  function advanceLanHit(dt, obstacle, maxStep = Infinity) {
+    const hit = lanHit;
+    if (!hit) return;
+    if (hit.slip) {
+      if (advanceSlip(player, hit.slip, obstacle, dt, maxStep)) lanHit = null;
+      return;
+    }
+    hit.age = Math.min(hit.duration, hit.age + dt);
+    const remaining = 1 - hit.age / hit.duration;
+    if (hit.speed && !jumpCrossing) {
+      const step = Math.min(maxStep, hit.speed * remaining * dt);
+      const x = player.x + hit.dx * step, y = player.y + hit.dy * step;
+      if (hasBodyRoom(x, player.y, obstacle)) player.x = x;
+      if (hasBodyRoom(player.x, y, obstacle)) player.y = y;
+    }
+    if (!remaining) {
+      lanHit = null;
+      if (!activeWorkout) playerSprite.setPosition(0, -jumpHeight).setAngle(0);
+    }
   }
 
   function updateCloudExposure(status, actor, dt, grounded = true) {
@@ -1366,7 +1584,7 @@
       if (knifeReturn === 0) {
         const { sprite, x, y, depth } = knifePickup;
         knifePickup.taken = false;
-        sprite.setPosition(x, y).setRotation(0).setDepth(depth).setVisible(true);
+        sprite.setPosition(x, y).setRotation(0).setDepth(depth).setVisible(!propInMotion(knifePickup.fixture));
       }
       return;
     }
@@ -1395,9 +1613,9 @@
     target.label.setText("Dani");
   }
 
-  function squashPracticeDummy(target) {
+  function squashPracticeDummy(target, damage = POT_HIT_DAMAGE) {
     RoomscapeAudio.play("squash", .91);
-    damagePracticeDummy(target, POT_HIT_DAMAGE);
+    damagePracticeDummy(target, damage);
     target.reaction = { squash: true, elapsed: 0, duration: .7 };
     target.stars.setVisible(true);
   }
@@ -1447,40 +1665,39 @@
       updateSquash(target, progress);
       return;
     }
-    const swing = Math.sin(progress * Math.PI);
     const travel = (1 - progress) * dt;
     const nextX = target.x + hit.vx * travel;
     const nextY = target.y + hit.vy * travel;
     if (nextX !== target.x && hasBodyRoom(nextX, target.y, player)) target.x = nextX;
     if (nextY !== target.y && hasBodyRoom(target.x, nextY, player)) target.y = nextY;
-    const hop = 3 * swing;
-    const tilt = 14 * swing * hit.direction;
-    target.sprite.setPosition(target.x, target.y - hop).setAngle(tilt)
+    target.sprite.setPosition(target.x, target.y)
+      .setFrame(`walk:${RoomscapeExplorer.recoil.frame(characterArt, progress)}`)
       .setTint(progress < 0.3 ? 0xffa699 : 0x9ed4ff);
-    target.label.setPosition(target.x, target.y - target.height - 4);
+    RoomscapeExplorer.recoil.apply(target.sprite, progress, hit.direction, target.height, false);
+    target.label.setPosition(target.x, target.sprite.y - target.height - 4);
     if (progress === 1) {
-      target.sprite.setAngle(0);
+      target.sprite.setFrame(target.idleFrame).setAngle(0);
       target.reaction = null;
       resetPracticeHealth(target);
     }
   }
 
-  function canReachDummy() {
+  function canReachDummy(from = player, autoFace = false) {
     const target = practiceDummy;
     if (!target || !target.health || dummyFlight || target.slip || target.reaction?.squash) return false;
     const direction = playerSprite.flipX ? -1 : 1;
-    const dx = target.x - player.x, dy = target.y - player.y;
-    if (dx * direction < 12 || Math.hypot(dx, dy) > 37 || Math.abs(dy) > 20) return false;
+    const dx = target.x - from.x, dy = target.y - from.y;
+    if ((autoFace ? Math.abs(dx) : dx * direction) < 12 || Math.hypot(dx, dy) > 37 || Math.abs(dy) > 20) return false;
     for (const step of [0.25, 0.5, 0.75]) {
-      if (!canOccupy(player.x + dx * step, player.y + dy * step)) return false;
+      if (!canOccupy(from.x + dx * step, from.y + dy * step)) return false;
     }
 
     return true;
   }
 
   function liftPracticeDummy() {
-    if (!canReachDummy()) return;
-    RoomscapeAudio.play("effort", .65, 1.18);
+    if (!scuffle && !canReachDummy()) return;
+    RoomscapeAudio.play("grab", .54, .92 + Math.random() * .12);
     const target = practiceDummy;
     const sprite = target.sprite;
     carriedDummy = { elapsed: 0, fromX: sprite.x, fromY: sprite.y - target.height * 0.44, fromAngle: sprite.angle };
@@ -1497,14 +1714,18 @@
     const carry = carriedDummy;
     if (!carry) return;
     const target = practiceDummy;
-    carry.elapsed = Math.min(0.27, carry.elapsed + dt);
-    const progress = carry.elapsed / 0.27;
+    carry.elapsed += dt;
+    const progress = Math.min(1, carry.elapsed / 0.27);
     const ease = progress * progress * (3 - 2 * progress);
     const direction = playerSprite.flipX ? -1 : 1;
     const x = player.x + direction * target.width * 0.08;
-    const y = player.y - jumpHeight - target.height * 0.94;
+    const y = player.y - jumpHeight - target.height * 1.06;
+    const elapsed = carry.elapsed * 1000;
+    const frame = `walk:${RoomscapeExplorer.struggleFrame(characterArt, elapsed)}`;
+    if (target.sprite.frame.name !== frame) target.sprite.setFrame(frame);
+    target.sprite.setFlipX(direction > 0);
     target.sprite.setPosition(carry.fromX + (x - carry.fromX) * ease, carry.fromY + (y - carry.fromY) * ease)
-      .setAngle(carry.fromAngle + (88 * direction - carry.fromAngle) * ease);
+      .setAngle(carry.fromAngle + (RoomscapeExplorer.struggleAngle(elapsed) * direction - carry.fromAngle) * ease);
   }
 
   function findThrowLanding(aim = carryAim, peer = false) {
@@ -1518,6 +1739,10 @@
       if (hasBodyRoom(x, y, player)) return { x, y };
     };
 
+    if (aim.point || (peer && aim.lockId)) {
+      const locked = landingAt(aimX, aimY, Math.max(minDistance, Math.min(peer ? 108 : 124, aim.distance)));
+      if (locked) return locked;
+    }
     // The airborne dummy can pass through walls. Only the landing needs clearance.
     const range = Math.max(92, minDistance);
     for (let distance = range; distance <= range + (peer ? 0 : 32); distance += step) {
@@ -1534,13 +1759,13 @@
     const target = practiceDummy;
     const landing = findThrowLanding(aim);
     if (!landing) { showGadgetNotice("No clear landing"); return; }
-    RoomscapeAudio.play("swish", .78, .81);
+    RoomscapeAudio.play("throw", .64, .9);
     const { x, y } = landing;
     if (Math.abs(x - player.x) > 0.01) playerSprite.setFlipX(x < player.x);
-    const direction = playerSprite.flipX ? -1 : 1;
+    target.sprite.setFrame(target.liftedFrame).setDepth(10003);
     dummyFlight = {
       x, y, elapsed: 0, fromX: target.sprite.x, fromY: target.sprite.y,
-      fromAngle: target.sprite.angle, endAngle: direction * 360
+      fromAngle: target.sprite.angle, groundY: player.y
     };
     carriedDummy = null;
     updateAction();
@@ -1550,47 +1775,64 @@
     const flight = dummyFlight;
     const target = practiceDummy;
     flight.elapsed += dt;
-    const progress = Math.min(1, flight.elapsed / 0.46);
-    if (progress < 1) {
-      const height = 25 * 4 * progress * (1 - progress);
-      const endY = flight.y - target.height * 0.44;
-      target.sprite.setPosition(
-        flight.fromX + (flight.x - flight.fromX) * progress,
-        flight.fromY + (endY - flight.fromY) * progress - height
-      ).setAngle(flight.fromAngle + (flight.endAngle - flight.fromAngle) * progress);
+    const t = Math.min(1, flight.elapsed / throwFlight.duration);
+    if (t < 1) {
+      throwFlight.draw(target.sprite, target.height,
+        flight.fromX + (flight.x - flight.fromX) * t,
+        flight.groundY + (flight.y - flight.groundY) * t,
+        flight.groundY - flight.fromY, flight.fromAngle, t);
       return;
     }
-    target.x = flight.x;
-    target.y = flight.y;
-    RoomscapeAudio.play("land", .88, .8);
-    target.sprite.setFrame(target.idleFrame).setOrigin(0.5, 1).setPosition(target.x, target.y).setAngle(0).setDepth(9999);
-    target.label.setPosition(target.x, target.y - target.height - 4).setVisible(true);
-    dummyFlight = null;
+    if (!flight.landed) {
+      flight.landed = true;
+      target.x = flight.x;
+      target.y = flight.y;
+      RoomscapeAudio.play("land", .88, .8);
+      RoomscapeAudio.play("spring", .36, 1.32);
+    }
+    const age = flight.elapsed - throwFlight.duration;
+    const y = target.y - throwFlight.bounce(age, target.height);
+    target.sprite.setFrame(target.idleFrame).setOrigin(0.5, 1).setPosition(target.x, y).setAngle(0).setDepth(9999);
+    target.label.setPosition(target.x, y - target.height - 4).setVisible(true);
+    if (age >= throwFlight.rebound) dummyFlight = null;
   }
 
-  function potGround(item) {
+  function propGround(item) {
     const box = item._bounds;
     return box ? { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 } : transformPoint(item, [.5, .72]);
   }
 
-  function potReach(item) {
-    if (!item?._carryable || item._airborne) return Infinity;
-    const { x, y } = potGround(item);
-    const groundY = player.y - settings.player.collision.footOffset;
-    const dx = x - player.x, dy = y - groundY;
+  function propReach(item, from = player) {
+    if (!item || item._carrier || item._airborne || (!item._lightProp && strengthLevel !== STRENGTH_LIMIT)) return Infinity;
+    const groundY = from.y - settings.player.collision.footOffset;
+    let { x, y } = propGround(item);
+    if (strengthLevel === STRENGTH_LIMIT) {
+      const footprint = item._points || [[0, 0], [1, 0], [1, 1], [0, 1]].map(point => transformPoint(item, point));
+      let best = Infinity;
+      for (let i = 0; i < footprint.length; i++) {
+        const a = footprint[i], b = footprint[(i + 1) % footprint.length];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const lengthSquared = dx * dx + dy * dy;
+        const t = lengthSquared ? Math.max(0, Math.min(1, ((from.x - a.x) * dx + (groundY - a.y) * dy) / lengthSquared)) : 0;
+        const px = a.x + t * dx, py = a.y + t * dy;
+        const distance = (px - from.x) ** 2 + (py - groundY) ** 2;
+        if (distance < best) { x = px; y = py; best = distance; }
+      }
+    }
+    const dx = x - from.x, dy = y - groundY;
     const distance = Math.hypot(dx, dy);
-    if (distance > 42) return Infinity;
+    if (distance > 42 || jumpHeight > 12) return Infinity;
     for (const t of [.25, .5, .75, 1]) {
-      if (!clearGround(player.x + dx * t, groundY + dy * t, 2, undefined, item)) return Infinity;
+      if (!clearGround(from.x + dx * t, groundY + dy * t, 2, undefined, item)) return Infinity;
     }
     return distance;
   }
 
-  function nearestPot() {
+  function nearestProp() {
     if (!actionRenderer || activeWorkout || activeMeal || activeItem || heldTarget()) return null;
     let nearest = null, best = Infinity;
-    for (const item of carryablePots) {
-      const distance = potReach(item);
+    for (const item of householdProps.values()) {
+      const distance = propReach(item);
       if (distance < best) {
         nearest = item;
         best = distance;
@@ -1599,36 +1841,48 @@
     return nearest;
   }
 
-  function liftPot(item) {
-    if (!Number.isFinite(potReach(item))) return;
-    RoomscapeAudio.play("pot", .47, 1.19);
+  function liftProp(item) {
+    if (!Number.isFinite(propReach(item))) return;
+    const powered = strengthLevel === STRENGTH_LIMIT;
+    if (lanSession) {
+      lanSession.queue("prop-grab", { target: item.id, strength: strengthLevel });
+      return;
+    }
+    item._carrier = true;
+    startPropCarry(item, powered);
+  }
+
+  function startPropCarry(item, powered) {
+    RoomscapeAudio.play("lift", .52, item._lightProp ? 1.24 : .89);
     const sprite = item._sprite;
-    carriedPot = { item, fromX: sprite.x, fromY: sprite.y, elapsed: 0 };
-    carryAim.x = playerSprite.flipX ? -1 : 1;
-    carryAim.y = 0;
+    carriedProp = { item, powered, fromX: sprite.x, fromY: sprite.y, elapsed: 0 };
+    Object.assign(carryAim, { x: playerSprite.flipX ? -1 : 1, y: 0, distance: undefined });
     sprite.setDepth(10002);
+    updatePropAttachments(item);
     updateAction();
   }
 
-  function updateCarriedPot(dt) {
-    if (!carriedPot) return;
-    const { item, fromX, fromY } = carriedPot;
-    carriedPot.elapsed += dt;
-    const progress = Math.min(1, carriedPot.elapsed / .22);
+  function updateCarriedProp(dt) {
+    if (!carriedProp) return;
+    const { item, fromX, fromY } = carriedProp;
+    carriedProp.elapsed += dt;
+    const progress = Math.min(1, carriedProp.elapsed / .22);
     const ease = progress * progress * (3 - 2 * progress);
     const x = player.x + (playerSprite.flipX ? -4 : 4);
     const y = player.y - jumpHeight - characterSize.height * .9 - item.height * .38;
     item._sprite.setPosition(fromX + (x - fromX) * ease, fromY + (y - fromY) * ease);
   }
 
-  function findPotLanding(item, aim = carryAim) {
+  function findPropLanding(item, aim = carryAim) {
+    if (carriedProp?.powered) return findPoweredPropLanding(item, aim);
     const body = settings.player.collision;
     const box = item._bounds;
     const radius = box ? Math.hypot(box.right - box.left, box.bottom - box.top) / 2 : 10;
     const groundY = player.y - body.footOffset;
     const other = dummyFlight || practiceDummy;
     let landing = null;
-    for (let distance = 4; distance <= 104; distance += 4) {
+    const range = aim.point ? Math.min(104, Math.max(32, aim.distance + 2)) : 104;
+    for (let distance = 4; distance <= range; distance += 4) {
       const x = player.x + aim.x * distance;
       const y = groundY + aim.y * distance;
       if (!clearGround(x, y, 4)) break;
@@ -1654,15 +1908,74 @@
     return landing;
   }
 
-  function launchPot(aim = carryAim) {
-    const item = carriedPot?.item;
-    if (!item) return;
-    const landing = findPotLanding(item, aim);
-    if (!landing) { showGadgetNotice("No clear landing"); return; }
-    RoomscapeAudio.play("swish", .7, 1.1);
-    const ground = potGround(item);
-    const dx = landing.x - ground.x, dy = landing.y - ground.y;
-    // Reserve the landing footprint so movement cannot enter it before the pot lands.
+  function findPoweredPropLanding(item, aim) {
+    const body = settings.player.collision;
+    const groundY = player.y - body.footOffset;
+    const anchor = propGround(item);
+    const points = item._points;
+    const reach = Math.hypot(item.width, item.height) + body.radius;
+    const samples = [anchor];
+    for (let i = 0; i < (points?.length || 0); i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 10));
+      for (let step = 0; step < steps; step++) {
+        const x = a.x + (b.x - a.x) * step / steps;
+        const y = a.y + (b.y - a.y) * step / steps;
+        samples.push({ x, y }, { x: (x + anchor.x) / 2, y: (y + anchor.y) / 2 });
+      }
+    }
+
+    // Only test the landing footprint. The arc can cross walls, furniture and players.
+    const directionX = aim.point ? aim.point.x - player.x : aim.x;
+    const directionY = aim.point ? aim.point.y - groundY : aim.y;
+    const length = Math.hypot(directionX, directionY);
+    if (!length) return;
+    const { left, right, top, bottom } = mapData.bounds;
+    const range = Math.min(Math.hypot(right - left, bottom - top),
+      aim.point ? length : aim.distance ?? Math.max(170, reach + 50));
+    for (let distance = range; distance > body.radius + 4; distance -= 8) {
+      const x = player.x + directionX / length * distance, y = groundY + directionY / length * distance;
+      const dx = x - anchor.x, dy = y - anchor.y;
+      if (!clearGround(x, y, 2, undefined, item)) continue;
+      if (points) {
+        const overlaps = actor => actor && pointInPolygon(actor.x - dx, actor.y - body.footOffset - dy, body.radius + 3, points);
+        if (overlaps(player) || (!carriedDummy && overlaps(practiceDummy))
+          || lanSession?.nearest({ x, y: y + body.footOffset }, reach, overlaps)) continue;
+        if (objects.some(other => other !== item && !other._carrier
+          && other._points?.some(point => pointInPolygon(point.x - dx, point.y - dy, 2, points)))) continue;
+      }
+      if (samples.every(sample => clearGround(sample.x + dx, sample.y + dy, 2, undefined, item))) return { x, y };
+    }
+  }
+
+  function propInMotion(item) {
+    return item._carrier || item._airborne;
+  }
+
+  function updatePropAttachments(item, dx = 0, dy = 0) {
+    const moving = propInMotion(item);
+    for (const spot of kitchenSpots) {
+      if (spot.fixture !== item) continue;
+      spot.x += dx;
+      spot.y += dy;
+      for (const stand of spot.stands) {
+        stand.x += dx;
+        stand.y += dy;
+      }
+      spot.sprite.setPosition(spot.x, spot.y).setVisible(!moving && !spot.taken && (!spot.openLabel || spot.open));
+    }
+    for (const spot of supplySpots) {
+      if (spot.fixture !== item) continue;
+      spot.x += dx;
+      spot.y += dy;
+      spot.stand.x += dx;
+      spot.stand.y += dy;
+      if (!spot.taken) spot.sprite.setPosition(spot.x, spot.y).setVisible(!moving);
+    }
+  }
+
+  function relocateProp(item, x, y) {
+    const dx = x - (item.x + item.width / 2), dy = y - (item.y + item.height / 2);
     item.x += dx;
     item.y += dy;
     if (item._bounds) {
@@ -1675,24 +1988,130 @@
       item._bounds.top += dy;
       item._bounds.bottom += dy;
     }
-    const sprite = item._sprite;
-    const landingX = item.x + item.width / 2, landingY = item.y + item.height / 2;
+    const asset = assetById(item.assetId);
+    if (asset.playerDepthAnchor) item._restDepth = depthAtGroundY(transformPoint(item, asset.playerDepthAnchor).y);
+    updatePropAttachments(item, dx, dy);
+  }
+
+  function placePropSprite(item, x, y) {
+    const rotation = (Number(item.rotation) || 0) * Math.PI / 180;
+    item._sprite.setPosition(x, y).setRotation(rotation).setDepth(item._restDepth);
+    const { radius, footOffset } = settings.player.collision;
+    if (!item._points || !pointInPolygon(player.x, player.y - footOffset, radius, item._points)) return;
+
+    // An item may land while somebody is crossing its footprint.
+    const direction = Math.atan2(player.y - footOffset - y, player.x - x);
+    const reach = Math.hypot(item.width, item.height) + radius;
+    for (let distance = 3; distance <= reach; distance += 3) {
+      for (let side = 0; side < 8; side++) {
+        const angle = direction + side * Math.PI / 4;
+        const px = player.x + Math.cos(angle) * distance, py = player.y + Math.sin(angle) * distance;
+        if (hasBodyRoom(px, py, practiceDummy)) {
+          player.setPosition(px, py);
+          return;
+        }
+      }
+    }
+  }
+
+  function receiveLanProps(props) {
+    const now = performance.now();
+    for (const state of props) {
+      const item = householdProps.get(state.id);
+      if (!item) continue;
+      const previous = lanProps.get(state.id);
+      lanProps.set(state.id, { ...state, item, received: now });
+      const changed = state.holder !== previous?.holder || Boolean(state.flight) !== Boolean(previous?.flight);
+      item._carrier = state.holder;
+      item._airborne = Boolean(state.flight);
+      if (state.x !== item.x + item.width / 2 || state.y !== item.y + item.height / 2) relocateProp(item, state.x, state.y);
+      else if (changed) updatePropAttachments(item);
+
+      if (state.holder === lanSession.id && carriedProp?.item !== item) startPropCarry(item, state.powered);
+      if (state.holder !== lanSession.id && carriedProp?.item === item) {
+        if (state.flight) item._practiceLanding = { impact: carriedProp.impact, powered: carriedProp.powered };
+        carriedProp = null;
+      }
+      if (changed && !propInMotion(item)) {
+        placePropSprite(item, state.x, state.y);
+        if (previous?.flight) {
+          RoomscapeAudio.play(item._lightProp ? "pot" : "crash", .77, .92 + Math.random() * .14);
+          if (item._practiceLanding) squashWithProp(item, item._practiceLanding.powered, item._practiceLanding.impact);
+          item._practiceLanding = null;
+        }
+      }
+    }
+  }
+
+  function drawLanProps(now) {
+    for (const { item, holder, flight, x, y, received } of lanProps.values()) {
+      const sprite = item._sprite;
+      if (flight) {
+        const t = Math.min(1, (flight.age + Math.max(0, now - received)) / flight.duration);
+        const arc = flight.lift * 4 * t * (1 - t);
+        sprite.setPosition(flight.x + (x - flight.x) * t,
+          flight.y - item.height * .38 * (1 - t) + (y - flight.y) * t - arc)
+          .setRotation((Number(item.rotation) || 0) * Math.PI / 180 + Math.sin(t * Math.PI) * .42)
+          .setDepth(10002);
+      } else if (holder && holder !== lanSession.id) {
+        const carrier = lanSession.renderedPose(holder);
+        if (!carrier) continue;
+        const facing = carrier.target.flip ? -1 : 1;
+        sprite.setPosition(carrier.x + facing * 4, carrier.y - carrier.jump - characterSize.height * .9 - item.height * .38)
+          .setDepth(10002);
+      }
+    }
+  }
+
+  function launchProp(aim = carryAim) {
+    const item = carriedProp?.item;
+    if (!item) return;
+    const landing = findPropLanding(item, aim);
+    if (!landing) { showGadgetNotice("No clear landing"); return; }
+    const powered = carriedProp.powered;
+    const ground = propGround(item);
+    const dx = landing.x - ground.x, dy = landing.y - ground.y;
+    const x = item.x + item.width / 2 + dx, y = item.y + item.height / 2 + dy;
     const impact = landing.impact;
-    lanSession?.queue("pot", { x: impact?.x ?? landing.x, y: (impact?.y ?? landing.y) + (impact ? 0 : settings.player.collision.footOffset) });
+    if (lanSession) {
+      carriedProp.impact = impact;
+      lanSession.queue("prop-throw", { x, y, groundX: landing.x, groundY: landing.y });
+      RoomscapeAudio.play("throw", .61, item._lightProp ? 1.24 : .81);
+      return;
+    }
+    RoomscapeAudio.play("throw", .61, item._lightProp ? 1.24 : .81);
     item._airborne = true;
-    potFlights.push({
-      item, fromX: sprite.x, fromY: sprite.y, landingX, landingY, impact,
+    item._carrier = null;
+    relocateProp(item, x, y);
+    const sprite = item._sprite;
+    const landingX = x, landingY = y;
+    propFlights.push({
+      item, fromX: sprite.x, fromY: sprite.y, landingX, landingY, impact, powered,
       x: impact?.x ?? landingX,
       y: impact ? impact.y - practiceDummy.height * .83 - item.height * .32 : landingY,
-      duration: impact ? .33 : .4, lift: impact ? 17 : 25, rotation: sprite.rotation, elapsed: 0
+      duration: powered ? Math.min(1.1, .44 + Math.hypot(x - player.x, y - player.y) * .0011) : impact ? .33 : .4,
+      lift: powered ? 70 : impact ? 17 : 25, rotation: sprite.rotation, elapsed: 0
     });
-    carriedPot = null;
+    carriedProp = null;
     updateAction();
   }
 
-  function updatePotFlights(dt) {
-    for (let i = potFlights.length - 1; i >= 0; i--) {
-      const flight = potFlights[i];
+  function squashWithProp(item, powered, impact) {
+    const target = practiceDummy;
+    if (!target?.health || carriedDummy || dummyFlight || scuffle || target.slip) return;
+    if (impact) {
+      if (Math.hypot(target.x - impact.x, target.y - impact.y) < 18) squashPracticeDummy(target);
+    } else if (powered) {
+      const y = target.y - settings.player.collision.footOffset;
+      const ground = propGround(item);
+      const hit = item._points ? pointInPolygon(target.x, y, 22, item._points) : Math.hypot(target.x - ground.x, y - ground.y) < 22;
+      if (hit) squashPracticeDummy(target, 20);
+    }
+  }
+
+  function updatePropFlights(dt) {
+    for (let i = propFlights.length - 1; i >= 0; i--) {
+      const flight = propFlights[i];
       const { item, fromX, fromY, x, y, rotation } = flight;
       flight.elapsed += dt;
       const progress = Math.min(1, flight.elapsed / flight.duration);
@@ -1701,49 +2120,74 @@
         .setRotation(rotation + Math.sin(progress * Math.PI) * .42);
       if (progress < 1) continue;
       if (flight.impact) {
-        const target = practiceDummy;
-        if (target && !carriedDummy && !dummyFlight && !scuffle && !target.slip
-          && Math.hypot(target.x - flight.impact.x, target.y - flight.impact.y) < 18) {
-          squashPracticeDummy(target);
-        }
+        squashWithProp(item, false, flight.impact);
         Object.assign(flight, {
           impact: null, fromX: x, fromY: y, x: flight.landingX, y: flight.landingY,
           elapsed: 0, duration: .23, lift: 8
         });
         continue;
       }
-      item._sprite.setDepth(item._restDepth);
-      RoomscapeAudio.play("pot", .78);
+      placePropSprite(item, x, y);
+      RoomscapeAudio.play(item._lightProp ? "pot" : "crash", .77, .92 + Math.random() * .14);
       item._airborne = false;
-      potFlights.splice(i, 1);
+      updatePropAttachments(item);
+      if (flight.powered) squashWithProp(item, true);
+      propFlights.splice(i, 1);
     }
   }
 
-  function nearestLanGrab() {
-    const forward = playerSprite.flipX ? -1 : 1;
-    return lanSession?.nearest(player, 46, target => jumpHeight < 12 && target.jump < 12
-      && (target.x - player.x) * forward > 0
-      && canOccupy((player.x + target.x) / 2, (player.y + target.y) / 2));
+  let throwLock = null;
+  function clearAim(target, from = player) {
+    const dx = target.x - from.x, dy = target.y - from.y;
+    const d = Math.hypot(dx, dy);
+    return d > 0 && clearGroundReach(dx / d, dy / d, d, from) >= d;
   }
 
-  function requestGrab(target) {
+  function canGrabPeer(target) {
+    return target.combat.health > 0 && !target.combat.heldBy && !target.combat.hand
+      && jumpHeight < 12 && target.jump < 12 && Math.hypot(target.x - player.x, target.y - player.y) < 46
+      && clearAim(target);
+  }
+
+  function nearestLanGrab() {
+    return lanSession?.nearest(player, 46, canGrabPeer);
+  }
+
+  function playerThrowAim(aim, manual) {
+    function eligible(target) {
+      if (!target?.combat?.health || target.combat.heldBy || target.id === lanCombat.hand || target.jump >= 18) return false;
+      const dx = target.x - player.x, dy = target.y - player.y;
+      const d = Math.hypot(dx, dy);
+      return d >= 18 && d <= 108 && (!manual || dx * aim.x + dy * aim.y >= .86 * d)
+        && canOccupy(target.x, target.y) && clearAim(target);
+    }
+    const previous = lanSession.playerPose(throwLock?.id);
+    throwLock = eligible(previous) ? previous : lanSession.nearest(player, 109, eligible);
+    if (!throwLock) return { x: aim.x, y: aim.y };
+    const dx = throwLock.x - player.x, dy = throwLock.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    return { x: dx / distance, y: dy / distance, distance, lockId: throwLock.id };
+  }
+
+  function requestGrab(target, aimedThrow) {
     if (!actionRenderer || activeWorkout || activeMeal || activeItem || characterAction || scuffle || playerBusy() || throwDrag) return;
     const held = heldTarget();
     let aim = null;
     if (held) {
-      aim = { ...carryAim };
-      if (!(held === practiceDummy || held.combat ? findThrowLanding(aim, Boolean(held.combat)) : findPotLanding(held, aim))) {
+      aim = aimedThrow || (held.combat ? playerThrowAim(carryAim, false) : { ...carryAim });
+      if (!(held === practiceDummy || held.combat ? findThrowLanding(aim, Boolean(held.combat)) : findPropLanding(held, aim))) {
         showGadgetNotice("No clear landing");
         updateAction();
         return;
       }
       if (Math.abs(aim.x) > .12) playerSprite.setFlipX(aim.x < 0);
     } else {
-      target ||= nearestPot() || nearestLanGrab() || (canReachDummy() ? practiceDummy : null);
+      target ||= nearestLanGrab() || nearestProp() || (canReachDummy() ? practiceDummy : null);
       if (!target || (target === practiceDummy ? !canReachDummy()
-        : target.combat ? nearestLanGrab()?.id !== target.id : !Number.isFinite(potReach(target)))) return;
-      if (target._carryable && Math.abs(potGround(target).x - player.x) > 4) {
-        playerSprite.setFlipX(potGround(target).x < player.x);
+        : target.combat ? !canGrabPeer(target) : !Number.isFinite(propReach(target)))) return;
+      if (target.combat) playerSprite.setFlipX(target.x < player.x);
+      if (target._sprite && Math.abs(propGround(target).x - player.x) > 4) {
+        playerSprite.setFlipX(propGround(target).x < player.x);
       }
     }
     kickTapTimes = [];
@@ -1751,9 +2195,10 @@
   }
 
   function requestJump() {
+    input.destination = null;
     if (!player || activeWorkout || activeMeal || activeItem || springDash || jumpElapsed !== null || scuffle || playerBusy()) return;
     jumpElapsed = 0;
-    RoomscapeAudio.play("spring", .48, 1.48);
+    RoomscapeAudio.play("spring", .48, 1.08 + Math.random() * .09);
     lastDrawnFrame = -1;
   }
 
@@ -1812,7 +2257,7 @@
       .setOrigin(.5, .83).setDisplaySize(4, 3).setDepth(60);
     pottyTraps.push({ x, y, groundY, direction, sprite, drop: 0, spread: 0, playerSteppedAway: false });
     lanSession?.queue("potty");
-    RoomscapeAudio.play("puff", .64, .8);
+    RoomscapeAudio.play("potty", .73);
   }
 
   function animatePottyTrap(trap, distance, dt) {
@@ -1838,7 +2283,7 @@
     const y = speed > 0 ? dy / speed : 0;
     if (Math.abs(x) > .2) sprite.setFlipX(x < 0);
     sprite.setAngle(0);
-    RoomscapeAudio.play("swish", .62, .82);
+    RoomscapeAudio.play("slip", .57);
     return { elapsed: 0, x, y };
   }
 
@@ -1847,12 +2292,12 @@
     return `walk:${art.slipFrames[index]}`;
   }
 
-  function advanceSlip(actor, slip, obstacle, dt) {
+  function advanceSlip(actor, slip, obstacle, dt, maxStep = Infinity) {
     const before = slip.elapsed;
     const impact = RoomscapeExplorer.slipImpact * SLIP_DURATION;
     slip.elapsed = Math.min(SLIP_DURATION, before + dt);
     if (before < impact) {
-      const stride = 97 * (1 - before / impact) * Math.min(dt, impact - before);
+      const stride = Math.min(maxStep, 97 * (1 - before / impact) * Math.min(dt, impact - before));
       const x = actor.x + slip.x * stride, y = actor.y + slip.y * stride;
       if (hasBodyRoom(x, actor.y, obstacle)) actor.x = x;
       if (hasBodyRoom(actor.x, y, obstacle)) actor.y = y;
@@ -1971,14 +2416,17 @@
     const dx = event.clientX - throwDrag.x, dy = event.clientY - throwDrag.y;
     const length = Math.hypot(dx, dy);
     if (length < 8) return;
+    throwDrag.manual = true;
     carryAim.x = dx / length;
     carryAim.y = dy / length;
+    if (carriedProp?.powered) carryAim.distance = Math.max(30, length * 2.4);
     if (Math.abs(carryAim.x) > .12) playerSprite.setFlipX(carryAim.x < 0);
   }
 
   function finishThrowDrag(event, shouldThrow = false) {
     if (!throwDrag || (event && event.pointerId !== throwDrag.pointerId)) return;
-    const { button, pointerId, initialAim, initialFacing } = throwDrag;
+    const drag = throwDrag;
+    const { button, pointerId, initialAim, initialFacing } = drag;
     if (shouldThrow) pointThrow(event);
     else {
       Object.assign(carryAim, initialAim);
@@ -1988,6 +2436,7 @@
     if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
     if (shouldThrow) {
       if (button === gadgetButton) useSupplyGear(carryAim);
+      else if (lanCombat?.hand && drag.manual) requestGrab(null, playerThrowAim(carryAim, true));
       else requestContextAction();
     }
     updateAction();
@@ -2011,6 +2460,10 @@
   });
   gadgetButton.addEventListener("click", (event) => {
     if (event.detail === 0 && !throwDrag) useSupplyGear();
+  });
+  bindActionButton(liftButton, () => {
+    const prop = nearestProp();
+    if (prop) requestGrab(prop);
   });
   bindActionButton(pottyButton, requestPotty);
   bindActionButton(jumpButton, requestJump);
@@ -2045,11 +2498,54 @@
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, size, size);
 
-    if (key === "kitchen") {
+    if (key === "wood") {
+      const plankHeight = size / 6;
+      for (let row = 0; row < 6; row++) {
+        const start = Math.round(row * plankHeight);
+        const end = Math.round((row + 1) * plankHeight);
+        const seam = Math.round((row % 3 + 1) * size / 4);
+        ctx.globalAlpha = row % 3 === 1 ? .13 : .25;
+        ctx.fillStyle = row % 3 === 2 ? line : accent;
+        ctx.fillRect(0, start, size, end - start);
+        ctx.globalAlpha = .45;
+        ctx.fillStyle = line;
+        ctx.fillRect(0, start, size, 1);
+        ctx.fillRect(seam, start, 1, end - start);
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, start + 1, size, 1);
+        ctx.globalAlpha = .2;
+        ctx.fillRect((seam + 8) % size, start + 9, 21, 1);
+      }
+      return canvas;
+    }
+
+    if (["kitchen", "hall", "blue", "tile"].includes(key)) {
       const tile = size / 2;
-      ctx.fillStyle = accent;
-      ctx.fillRect(tile, 0, tile, tile);
-      ctx.fillRect(0, tile, tile, tile);
+      for (let row = 0; row < 2; row++) {
+        for (let column = 0; column < 2; column++) {
+          const x = column * tile, y = row * tile;
+          const alternating = (row + column) % 2;
+          ctx.globalAlpha = key === "kitchen" ? alternating * .6 : alternating * .32;
+          ctx.fillStyle = accent;
+          ctx.fillRect(x, y, tile, tile);
+          ctx.globalAlpha = .56;
+          ctx.fillStyle = line;
+          ctx.fillRect(x, y, tile, 2);
+          ctx.fillRect(x, y, 2, tile);
+          ctx.globalAlpha = .45;
+          ctx.fillStyle = accent;
+          ctx.fillRect(x + 2, y + 2, tile - 2, 1);
+          ctx.fillRect(x + 2, y + 2, 1, tile - 2);
+        }
+      }
+      if (key === "hall") {
+        for (let i = 0; i < 84; i++) {
+          ctx.globalAlpha = .13 + (i % 3) * .07;
+          ctx.fillStyle = i % 3 ? line : accent;
+          ctx.fillRect((i * 61) % size, (i * 41 + 7) % size, i % 3 + 1, 1 + i % 2);
+        }
+      }
+      return canvas;
     }
 
     if (key === "gym") {
@@ -2090,10 +2586,6 @@
         ctx.rect(offset, y, 4, rowHeight);
         ctx.rect(offset + size / 2, y, 4, rowHeight);
       }
-    } else if (key === "wood") {
-      for (let column = 0; column < 3; column++) {
-        ctx.rect(Math.round(column * size / 3), 0, 3, size);
-      }
     } else {
       for (let stride = 0; stride < size; stride += size / 2) {
         ctx.rect(stride, 0, 3, size);
@@ -2103,18 +2595,70 @@
     ctx.fill();
     return canvas;
   }
+  // One half-resolution light map for the whole apartment. Keep the actors,
+  // furniture and HUD above the lighting so colours stay legible during play.
+  function addFloorLighting(scene) {
+    const { left, top, right, bottom } = mapData.bounds;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((right - left) / 2);
+    canvas.height = Math.ceil((bottom - top) / 2);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(.5, .5);
+    ctx.translate(-left, -top);
+    ctx.beginPath();
+    for (const r of floorRegions) ctx.rect(r.x, r.y, r.width, r.height);
+    ctx.clip();
+
+    function pool(x, y, rx, ry, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(rx, ry);
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      glow.addColorStop(0, color);
+      glow.addColorStop(1, color.slice(0, 7) + "00");
+      ctx.fillStyle = glow;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    for (const r of floorRegions) {
+      const warm = r.material === "wood";
+      const count = Math.max(1, Math.round(r.width / 420));
+      const span = r.width / count;
+      for (let i = 0; i < count; i++) {
+        pool(r.x + span * (i + .5), r.y + r.height * .54, span * .66, r.height * .68,
+          warm ? "#ffbd792c" : "#fff2c720");
+      }
+    }
+    for (const pane of mapData.features || []) {
+      if (pane.type !== "glazing") continue;
+      const x = pane.x + pane.width / 2, y = pane.y + pane.height / 2;
+      const horizontal = pane.width > pane.height;
+      const span = Math.max(pane.width, pane.height);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(horizontal ? (y < (top + bottom) / 2 ? 0 : Math.PI)
+        : (x < (left + right) / 2 ? -Math.PI / 2 : Math.PI / 2));
+      // Diffuse daylight at the window, without a coloured cast across the room.
+      pool(0, 0, span * 1.15, 124, "#d3ebf64a");
+      ctx.restore();
+    }
+    scene.textures.addCanvas("room-light", canvas);
+    scene.add.image(left, top, "room-light").setOrigin(0).setScale(2).setDepth(-990);
+  }
+
   function addFloor(scene) {
-    const tileScale = FLOOR_REPEAT_SIZE / FLOOR_PATTERN_SIZE;
     floorRegions = mapData.floor.regions || [mapData.floor];
     for (const region of floorRegions) {
       const material = region.material || "hall";
+      const repeat = floorRepeatSizes[material] || FLOOR_REPEAT_SIZE;
+      const tileScale = repeat / FLOOR_PATTERN_SIZE;
       const key = `floor:${material}`;
       if (!scene.textures.exists(key)) scene.textures.addCanvas(key, patternCanvas(material));
       scene.add.tileSprite(region.x, region.y, region.width, region.height, key)
         .setOrigin(0)
         .setDepth(-1000)
         .setTileScale(tileScale)
-        .setTilePosition((region.x % FLOOR_REPEAT_SIZE) / tileScale, (region.y % FLOOR_REPEAT_SIZE) / tileScale);
+        .setTilePosition((region.x % repeat) / tileScale, (region.y % repeat) / tileScale);
     }
   }
 
@@ -2127,17 +2671,52 @@
 
   function playFootstep() {
     const region = floorAt(player.x, player.y - settings.player.collision.footOffset);
-    RoomscapeAudio.play(footstepSounds[region?.material] || "run-tile", .31, .92 + Math.random() * .16);
+    const step = heldTarget() ? "carry-step" : footstepSounds[region?.material] || "run-tile";
+    RoomscapeAudio.play(step, .3, .96 + Math.random() * .08);
   }
   function addWalls(scene) {
     const g = scene.add.graphics().setDepth(-100);
+    if (mapData.style?.wallFinish === "plaster") {
+      for (const [spread, alpha] of [[28, .12], [15, .19], [5, .26]]) {
+        for (const wall of walls) {
+          g.lineStyle(RoomscapeWalls.outlineWidth(wall) + spread, 0x191727, alpha)
+            .beginPath().moveTo(wall.x1 + 2, wall.y1 + 6).lineTo(wall.x2 + 2, wall.y2 + 6).strokePath();
+        }
+      }
+    }
     // Paint each band across the whole network so no segment caps cut across a junction.
-    for (const layer of RoomscapeWalls.layers) {
+    for (const layer of RoomscapeWalls.layersFor(mapData.style)) {
       for (const wall of walls) {
         const width = layer.width(wall);
         const color = Phaser.Display.Color.HexStringToColor(layer.color(wall)).color;
         g.lineStyle(width, color).beginPath().moveTo(wall.x1, wall.y1).lineTo(wall.x2, wall.y2).strokePath();
         g.fillStyle(color).fillCircle(wall.x1, wall.y1, width / 2).fillCircle(wall.x2, wall.y2, width / 2);
+      }
+    }
+  }
+  function addApartmentDetails(scene) {
+    const features = mapData.features || [];
+    if (!features.some(({ type }) => type === "threshold" || type === "glazing")) return;
+    const thresholds = scene.add.graphics().setDepth(-110);
+    const windows = scene.add.graphics().setDepth(-90);
+    for (const { type, x, y, width, height } of features) {
+      const horizontal = width > height;
+      if (type === "threshold") {
+        thresholds.fillStyle(0x392d34, .46).fillRect(x - 1, y - 1, width + 2, height + 2);
+        thresholds.fillStyle(0x735142).fillRect(x, y, width, height);
+        thresholds.fillStyle(0xb6885f).fillRect(x + 2, y + 2, width - 4, height - 4);
+      } else if (type === "glazing") {
+        windows.fillStyle(0x302d3d).fillRoundedRect(x, y, width, height, 2);
+        windows.fillStyle(0x586e89).fillRect(x + 3, y + 3, width - 6, height - 6);
+        windows.fillStyle(0xadced9).fillRect(x + 4, y + 4, width - 8, height - 8);
+        windows.fillStyle(0x424458);
+        if (horizontal) {
+          windows.fillRect(x + width * .5 - 1, y + 3, 2, height - 6);
+          windows.fillRect(x + 3, y + height * .5, width - 6, 2);
+        } else {
+          windows.fillRect(x + 3, y + height * .5 - 1, width - 6, 2);
+          windows.fillRect(x + width * .5, y + 3, 2, height - 6);
+        }
       }
     }
   }
@@ -2167,17 +2746,18 @@
     const labels = mapData.labels || [];
     if (!labels.length) return;
     const plaques = scene.add.graphics().setDepth(-50);
+    const height = 21;
     for (const { x, y, text } of labels) {
       if (!text) continue;
-      const width = Math.max(70, text.length * 6.7 + 18);
-      plaques.fillStyle(0x211923, 0.4).fillRoundedRect(x + 2, y + 3, width, 26, 4);
-      plaques.fillStyle(0x8e5b3d).fillRoundedRect(x, y, width, 26, 4);
-      plaques.lineStyle(1.8, 0x452e2b).strokeRoundedRect(x, y, width, 26, 4);
-      plaques.lineStyle(1, 0xd4a476).strokeRoundedRect(x + 3, y + 3, width - 6, 20, 2);
-      plaques.fillStyle(0xf0c184).fillCircle(x + 7, y + 13, 1.4).fillCircle(x + width - 7, y + 13, 1.4);
-      scene.add.text(x + width / 2, y + 13, text, {
+      const caption = scene.add.text(x, y + height / 2, text, {
         fontFamily: "system-ui", fontSize: "11px", color: "#fff2db", fontStyle: "bold", resolution: 2
       }).setOrigin(.5).setDepth(-49);
+      const width = Math.max(50, Math.ceil(caption.width) + 16);
+      caption.x += width / 2;
+      plaques.fillStyle(0x211923, .4).fillRoundedRect(x + 1, y + 2, width, height, 3);
+      plaques.fillStyle(0x503c38).fillRoundedRect(x, y, width, height, 3);
+      plaques.lineStyle(1.5, 0x2e2026).strokeRoundedRect(x, y, width, height, 3);
+      plaques.lineStyle(1, 0xc79563).strokeRoundedRect(x + 2, y + 2, width - 4, height - 4, 2);
     }
   }
 
@@ -2206,7 +2786,8 @@
         const scene = this;
         characterTextures = scene.textures;
         walls = RoomscapeWalls.joinedSegments(mapData.wallSegments || [], mapData.style?.wallWidth);
-        addFloor(scene); addLandscape(scene); addWalls(scene);
+        addFloor(scene); addFloorLighting(scene); addLandscape(scene); addWalls(scene);
+        addApartmentDetails(scene);
         addRoomLabels(scene);
         characterArt = useDrawnArt ? RoomscapeExplorer.createAtlas() : spriteSettings;
         const atlas = useDrawnArt
@@ -2224,7 +2805,7 @@
           const collider = colliderOf(item);
           const points = collider?.type === "polygon" && collider.points?.length >= 3 ? collider.points.map((p) => transformPoint(item, p)) : null;
           item._sprite = sprite; item._points = points;
-          item._carryable = Boolean(asset.carryable);
+          item._lightProp = Boolean(asset.carryable);
           item._restDepth = depth;
           item._bounds = points ? { left: Math.min(...points.map(p => p.x)), top: Math.min(...points.map(p => p.y)), right: Math.max(...points.map(p => p.x)), bottom: Math.max(...points.map(p => p.y)) } : null;
           const key = item.exercise || asset.exercise;
@@ -2242,7 +2823,7 @@
           return item;
         }).filter(Boolean);
         workoutStations = objects.filter((item) => item._workout);
-        carryablePots = objects.filter((item) => item._carryable);
+        householdProps = new Map(objects.filter(item => !item.assetId.startsWith("gym-")).map(item => [item.id, item]));
         const height = spriteSettings.displayHeight;
         const width = Math.max(...characterArt.frames.map((pose) => pose.width / pose.height * height));
         characterSize = { width, height };
@@ -2254,6 +2835,7 @@
           if (canOccupy(x, y)) Object.assign(spawn, { x, y });
         }
         playerSprite = scene.add.sprite(0, 0, idle.key, idle.frame).setOrigin(.5, 1).setDisplaySize(width, height);
+        if (useDrawnArt && fighter.id !== "max") RoomscapeCast.texture(scene, fighter.id);
         player = scene.add.container(spawn.x, spawn.y, [playerSprite]).setDepth(depthAtGroundY(spawn.y));
         playerShadow = scene.add.ellipse(spawn.x, spawn.y - 3, width * 0.5, height * 0.12, 0x1a1f2b, 0.3)
           .setDepth(9998).setVisible(false);
@@ -2262,7 +2844,7 @@
         throwGuide = scene.add.graphics().setDepth(9996).setVisible(false);
         addPracticeDummy(scene, idle, `walk:${characterArt.liftedDummyFrame}`, width, height);
         if (useDrawnArt) {
-          actionRenderer = RoomscapeExplorer.createActionRenderer();
+          actionRenderer = artist.createActionRenderer();
           actionTexture = scene.textures.addCanvas("explorer-action", actionRenderer.canvas);
           pottyScene = scene;
           scene.textures.addCanvas("potty-trap", RoomscapeHouse.createPottyTexture());
@@ -2306,7 +2888,7 @@
         }
         attackButton.hidden = movesButton.hidden = !actionRenderer;
         if (lanSession) {
-          syncLanPlayers = lanSession.attach(scene, characterArt, width, height, depthAtGroundY, receiveLanCombat);
+          syncLanPlayers = lanSession.attach(scene, characterArt, width, height, depthAtGroundY, receiveLanCombat, receiveLanProps);
           const hint = document.getElementById("game-hint");
           hint.textContent += " Use Back to lobby to exit the house.";
         }
@@ -2337,10 +2919,7 @@
           if (key === "q") requestGrab();
         });
         scene.input.keyboard.on("keyup", (event) => input.keys.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key));
-        scene.input.on("pointerdown", (p) => {
-          if (tapasyaPicker.open || playerExposure.knockedOut || lanIncapacitated() || p.button !== 0 || p.event.target === stick || p.event.target.closest?.("button")) return;
-          input.destination = camera.getWorldPoint(p.x, p.y);
-        });
+        bindWorldTaps(scene);
         scene.events.on("update", updateFrame);
       }
     };
@@ -2356,14 +2935,16 @@
       if (action.key === "grab") {
         if (action.target.combat) lanSession.queue("grab", { target: action.target.id });
         else if (action.target === practiceDummy) liftPracticeDummy();
-        else liftPot(action.target);
+        else liftProp(action.target);
       } else if (action.key === "throw") {
         if (action.target.combat) {
+          if (!lanCombat?.hand) return;
+          if (action.aim.lockId) action.aim = playerThrowAim(action.aim, true);
           const landing = findThrowLanding(action.aim, true);
           lanSession.queue("throw", { dx: action.aim.x, dy: action.aim.y, ...landing });
-          RoomscapeAudio.play("swish", .78, .81);
+          RoomscapeAudio.play("throw", .64, .9);
         } else if (action.target === practiceDummy) launchPracticeDummy(action.aim);
-        else launchPot(action.aim);
+        else launchProp(action.aim);
       } else if (action.key === "knife-throw") {
         launchKnife(action.aim);
       } else if (action.key === "puff") {
@@ -2374,8 +2955,13 @@
       } else if (action.key === "tapasya") {
         RoomscapeAudio.play("reward", .49, .84);
       } else {
-        lanSession?.queue(action.key, { strength: strengthLevel });
-        if (resolvePracticeHit(practiceMoves[action.key])) RoomscapeAudio.play(...strikeSounds[action.key]);
+        if (!action.target || action.target !== practiceDummy) {
+          lanSession?.queue(action.key, { strength: strengthLevel, target: action.target?.id });
+        }
+        if (action.target?.combat) {
+          lanSession.expectStrike(action.target.id, strikeSounds[action.key]);
+          RoomscapeAudio.play("swish", .32, 1.14);
+        } else if (resolvePracticeHit(practiceMoves[action.key])) RoomscapeAudio.play(...strikeSounds[action.key]);
         else RoomscapeAudio.play("swish", .57, action.key === "full-kick" ? .76 : 1.12);
       }
     }
@@ -2398,10 +2984,14 @@
   }
 
   function renderCharacter(step, now) {
-    let texture = "walk-atlas";
+    let texture = fighter.id === "max" || !characterArt.canvas ? "walk-atlas" : "fighter-" + fighter.id;
     let frame;
     let widthScale = 1;
-    if (activeWorkout || activeMeal || characterAction || (actionRenderer && jumpElapsed !== null)) {
+    const art = (fullnessLevel || strengthLevel) && playerBodyArt ? playerBodyArt : characterArt;
+    if (lanHit?.slip && !lanIncapacitated()) {
+      if (art === playerBodyArt) texture = "player-body-atlas";
+      frame = slipFrame(art, lanHit.slip);
+    } else if (activeWorkout || activeMeal || characterAction || (actionRenderer && jumpElapsed !== null)) {
       const action = characterAction;
       const extended = action?.key === "long-slap";
       const paintFrame = Math.floor(now * ACTION_RENDER_FPS[activeQuality] / 1000);
@@ -2436,14 +3026,17 @@
       frame = "__BASE";
     } else {
       const held = heldTarget();
-      const art = (fullnessLevel || strengthLevel) && playerBodyArt ? playerBodyArt : characterArt;
       if (art === playerBodyArt) texture = "player-body-atlas";
       const frames = held ? art.carryRunFrames : art.runFrames || art.walkFrames;
       const smellsDani = !held && !playerSlip && !scuffle && !dummyFlight && practiceDummy?.stink > 0
         && Math.hypot(player.x - practiceDummy.x, player.y - practiceDummy.y) < 56;
       const idle = held ? art.carryIdleFrame : smellsDani ? art.nosePinchFrame : art.idleFrame;
-      if (lanCombat?.heldBy || lanToss) frame = `walk:${art.liftedDummyFrame}`;
-      else if (lanCombat?.health === 0 || lanStagger?.kind === "squash") frame = `walk:${art.slipFrames[Math.floor(art.slipFrames.length * .55)]}`;
+      if (lanCombat?.heldBy && lanLift) frame = `walk:${RoomscapeExplorer.struggleFrame(art, now - lanLift.start)}`;
+      else if (lanCombat?.heldBy || lanToss) frame = `walk:${art.liftedDummyFrame}`;
+      else if (lanCombat?.health === 0 || lanHit?.kind === "squash") frame = `walk:${art.slipFrames[Math.floor(art.slipFrames.length * .55)]}`;
+      else if (lanHit?.kind === "hit" && !running && !held && !playerSlip) {
+        frame = `walk:${RoomscapeExplorer.recoil.frame(art, lanHit.age / lanHit.duration)}`;
+      }
       else if (!held && lanCombat?.gag != null) frame = `walk:${art.gagFrames[Math.floor(now * .009) % art.gagFrames.length]}`;
       else frame = playerSlip ? slipFrame(art, playerSlip)
         : (!held && cloudReactionFrame(art, playerExposure)) || `walk:${running && frames?.length ? frames[step % frames.length] : idle}`;
@@ -2500,19 +3093,209 @@
     if (arrived) jumpCrossing = null;
   }
 
+  function tappedPerson(point) {
+    return lanSession?.playerAt(point) || (practiceDummy?.health && !dummyFlight && !carriedDummy
+      && practiceDummy.sprite.getBounds().contains(point.x, point.y) ? practiceDummy : null);
+  }
+
+  function tappedObject(point) {
+    const hit = sprite => sprite.visible && sprite.getBounds().contains(point.x, point.y);
+    const food = kitchenSpots.find(s => !s.taken && hit(s.sprite))
+      || kitchenSpots.find(s => s.openLabel && !s.taken && !propInMotion(s.fixture) && hit(s.fixture._sprite));
+    if (food) return { kind: "food", target: food };
+    const supply = supplySpots.find(s => !s.taken && hit(s.sprite));
+    if (supply) return { kind: "supply", target: supply };
+    const gym = workoutStations.find(item => hit(item._sprite));
+    if (gym) return { kind: "gym", target: gym };
+    let prop;
+    for (const item of householdProps.values()) {
+      if (propInMotion(item) || /-(rug|runner)$/.test(item.assetId) || !hit(item._sprite)) continue;
+      if (!prop || item._sprite.depth >= prop._sprite.depth) prop = item;
+    }
+    if (prop) return { kind: "prop", target: prop };
+  }
+
+  function canInteractFrom({ kind, target }, from) {
+    if (kind === "prop") return Number.isFinite(propReach(target, from));
+    if (kind === "punch" || kind === "grab") {
+      const dx = target.x - from.x, dy = target.y - from.y;
+      const distance = Math.hypot(dx, dy);
+      if (target === practiceDummy) {
+        if (kind === "grab") return canReachDummy(from, true);
+        if (Math.abs(dx) < distance * .45) return false;
+      }
+      return distance < (kind === "grab" ? 46 : practiceMoves.punch.reach)
+        && clearAim(target, from);
+    }
+    const gym = kind === "gym";
+    const stands = gym ? [target._workout.stand] : target.stands || [target.stand];
+    return stands.some(stand => {
+      const dx = stand.x - from.x, dy = stand.y - from.y;
+      if (Math.hypot(dx, dy) >= (gym ? 30 : 26)) return false;
+      return [.25, .5, .75, 1].every(t => hasBodyRoom(from.x + dx * t, from.y + dy * t,
+        gym ? dummyFlight || practiceDummy : null));
+    });
+  }
+
+  // Search only on selection or when the target moves. Stop at a usable edge,
+  // since the center of a machine or another player is usually blocked.
+  function approachPath(task, goal) {
+    const open = [{ x: player.x, y: player.y, cost: 0, score: 0 }];
+    const seen = new Set();
+    const free = (from, x, y) => hasBodyRoom(x, y, dummyFlight || practiceDummy)
+      && (!lanSession || lanSession.canMove(from, x, y, 2 * settings.player.collision.radius));
+    for (let count = 0; open.length && count < 700; count++) {
+      let best = 0;
+      for (let i = 1; i < open.length; i++) if (open[i].score < open[best].score) best = i;
+      const node = open.splice(best, 1)[0];
+      if (canInteractFrom(task, node)) {
+        const path = [];
+        for (let p = node; p.parent; p = p.parent) path.push(p);
+        return path;
+      }
+      for (let dx = -12; dx <= 12; dx += 12) {
+        for (let dy = -12; dy <= 12; dy += 12) {
+          if (!dx && !dy) continue;
+          const x = node.x + dx, y = node.y + dy;
+          const key = Math.round(y) * 65536 + Math.round(x);
+          if (seen.has(key)) continue;
+          if (!free(node, x, y)) { seen.add(key); continue; }
+          if (!free(node, x - dx / 2, y - dy / 2)) continue;
+          seen.add(key);
+          const cost = node.cost + Math.hypot(dx, dy);
+          open.push({ x, y, parent: node, cost, score: cost + 1.4 * Math.hypot(goal.x - x, goal.y - y) });
+        }
+      }
+    }
+  }
+
+  function advanceInteraction() {
+    const task = input.destination;
+    if (!task) return;
+    const { kind } = task;
+    input.destination = null;
+    if (task.target.combat) task.target = lanSession.playerPose(task.target.id);
+    const { target } = task;
+    const now = performance.now();
+    if (!target || now > task.expires || playerBusy() || characterAction || heldTarget()
+      || activeItem || activeMeal || activeWorkout || springDash || jumpElapsed !== null
+      || target.taken || propInMotion(target.fixture || target)
+      || (target.combat && (!target.combat.health || target.combat.heldBy || (kind === "grab" && target.combat.hand)))
+      || (target === practiceDummy && (dummyFlight || !target.health || target.slip || target.reaction?.squash))) return;
+    if (kind === "prop" && !target._lightProp && strengthLevel !== STRENGTH_LIMIT) {
+      showGadgetNotice("Build full strength to lift this");
+      return;
+    }
+    if (canInteractFrom(task, player)) {
+      if (kind === "food") useKitchenSpot(target);
+      else if (kind === "gym") startWorkout(target);
+      else if (kind === "supply") takeSupplyGear(target);
+      else if (kind === "prop") requestGrab(target);
+      else {
+        playerSprite.setFlipX(target.x < player.x);
+        if (kind === "grab") requestGrab(target);
+        else playCharacterAction("punch", target);
+      }
+      return;
+    }
+    if (input.pointerId !== null || input.x || input.y) return;
+    const goal = target._workout?.stand || target.stand || target.stands?.[0] || target._sprite || target;
+    if (task.path && Math.hypot(player.x - task.x, player.y - task.y) < .01) task.path.pop();
+    if (!task.path?.length || Math.hypot(task.goalX - goal.x, task.goalY - goal.y) > 18) {
+      task.path = approachPath(task, goal);
+      if (!task.path?.length) { showGadgetNotice("No clear path"); return; }
+      task.goalX = goal.x;
+      task.goalY = goal.y;
+    }
+    const next = task.path[task.path.length - 1];
+    task.x = next.x;
+    task.y = next.y;
+    input.destination = task;
+  }
+
+  function interactAt({ point, person, object }, longPress) {
+    if (tapasyaPicker.open || playerBusy() || characterAction || scuffle || activeItem || activeMeal || throwDrag) return;
+    if (activeWorkout) {
+      if (activeWorkout.item._sprite.getBounds().contains(point.x, point.y)) endWorkout();
+      return;
+    }
+    if (person?.combat) {
+      person = lanSession.playerPose(person.id);
+      if (!person || !person.combat?.health || person.combat.heldBy) return;
+    }
+    const held = heldTarget();
+    if (held) {
+      if (person) point = { x: person.x, y: person.y - settings.player.collision.footOffset };
+      const dx = point.x - player.x, dy = point.y - player.y + settings.player.collision.footOffset;
+      const distance = Math.hypot(dx, dy);
+      if (!distance) return;
+      const aim = { x: dx / distance, y: dy / distance, distance, point };
+      if (held.combat && person?.combat && distance <= 108) {
+        throwLock = person;
+        aim.lockId = person.id;
+      }
+      requestGrab(null, aim);
+      return;
+    }
+    const task = person ? { kind: longPress ? "grab" : "punch", target: person } : object;
+    if (!task || !actionRenderer) return;
+    input.destination = null;
+    if (task.kind === "supply" && heldGear) { showGadgetNotice("Use your gadget first"); return; }
+    input.destination = { ...task, expires: performance.now() + 6000 };
+    advanceInteraction();
+  }
+
+  function bindWorldTaps(scene) {
+    const canvas = scene.game.canvas;
+    let press;
+    function cancel(e) {
+      if (!press || (e?.pointerId != null && e.pointerId !== press.id)) return;
+      clearTimeout(press.timer);
+      press = null;
+    }
+    function finish(longPress) {
+      const current = press;
+      cancel();
+      if (current) interactAt(current, longPress);
+    }
+    canvas.addEventListener("pointerdown", e => {
+      if (press || e.button !== 0 || tapasyaPicker.open) return;
+      const rect = canvas.getBoundingClientRect();
+      const point = camera.getWorldPoint((e.clientX - rect.left) * game.scale.width / rect.width,
+        (e.clientY - rect.top) * game.scale.height / rect.height);
+      const person = tappedPerson(point);
+      const object = !person && !heldTarget() && tappedObject(point);
+      if (!person && !object && !heldTarget() && !activeWorkout) return;
+      input.destination = null;
+      canvas.setPointerCapture(e.pointerId);
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, person, object, point };
+      if (person && !heldTarget()) press.timer = setTimeout(() => finish(true), 380);
+    });
+    canvas.addEventListener("pointermove", e => {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) cancel(e);
+    });
+    canvas.addEventListener("pointerup", e => { if (e.pointerId === press?.id) finish(false); });
+    canvas.addEventListener("pointercancel", cancel);
+    canvas.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+  }
+
   function update(dt) {
     updateFartClouds(dt);
     updatePracticeDummy(dt);
-    updatePotFlights(dt);
+    updatePropFlights(dt);
     updateKnife(dt);
     updateSmoke(dt);
     updateSupplyGear(dt);
+    if (scuffle?.peerId && lanIncapacitated()) finishScuffle();
     if (updateLanCombat(dt)) {
       updateCarriedDummy(dt);
-      updateCarriedPot(dt);
+      updateCarriedProp(dt);
       return;
     }
     if (scuffle) {
+      advanceLanHit(dt, null, 0);
       updateScuffle(dt);
       return;
     }
@@ -2523,9 +3306,10 @@
         updateAction();
       }
       updateCarriedDummy(dt);
-      updateCarriedPot(dt);
+      updateCarriedProp(dt);
       return;
     }
+    if (stationaryAction() || activeWorkout || activeMeal) advanceLanHit(dt, null, 0);
     if (stationaryAction()) {
       updateCharacterAction(dt);
       return;
@@ -2581,20 +3365,29 @@
       if (dash.remaining <= 0) springDash = null;
     }
     const stride = settings.player.movement.maximumSpeed * speedBoost() * dt * (dash ? 2.4 : 1);
+    const obstacle = carriedDummy ? null : dummyFlight || practiceDummy;
+    // Keep steering effective against even the strongest hit.
+    if (move.x || move.y) input.destination = null;
+    else advanceInteraction();
+    const steering = move.x || move.y || input.destination;
+    const resistance = lanHit?.kind === "hit" ? .16 : .65;
+    advanceLanHit(dt, obstacle, steering ? stride * resistance : Infinity);
     let step = stride;
     if (!move.x && !move.y && input.destination) {
       move.x = input.destination.x - player.x;
       move.y = input.destination.y - player.y;
       const remaining = Math.hypot(move.x, move.y);
       step = Math.min(step, remaining);
-      if (remaining < 0.01) input.destination = null;
     }
     const oldX = player.x, oldY = player.y;
     const length = Math.hypot(move.x, move.y);
-    const obstacle = carriedDummy ? null : dummyFlight || practiceDummy;
     if (jumpCrossing) {
       advanceJumpCrossing(dt, obstacle);
     } else if (length > 0 && step > 0 && !activeItem) {
+      if (running && !dash && !input.destination && jumpElapsed === null
+        && move.x * throwAim.x + move.y * throwAim.y < -.65 * length) {
+        RoomscapeAudio.play("skid", .34, .94 + Math.random() * .16);
+      }
       throwAim.x = move.x / length;
       throwAim.y = move.y / length;
       if (heldTarget() && !throwDrag && characterAction?.key !== "throw") {
@@ -2606,6 +3399,7 @@
       if (jumpElapsed !== null && !hasBodyRoom(nextX, nextY, obstacle)) {
         jumpCrossing = findJumpLanding(throwAim.x, throwAim.y, step, obstacle, "furniture")
           || findJumpLanding(throwAim.x, throwAim.y, step, obstacle, "wall");
+        if (jumpCrossing) RoomscapeAudio.play("dash", .33, 1.32);
       }
       if (jumpCrossing) {
         advanceJumpCrossing(dt, obstacle);
@@ -2625,7 +3419,7 @@
     }
     const dx = player.x - oldX, dy = player.y - oldY;
     // Keep the previous facing when the player is moving mostly up or down.
-    if (!throwDrag && !characterAction?.aim && Math.abs(dx) > Math.max(6 * dt, Math.abs(dy) * 0.25)) {
+    if (!throwDrag && !characterAction?.aim && !characterAction?.target?.combat && Math.abs(dx) > Math.max(6 * dt, Math.abs(dy) * 0.25)) {
       playerSprite.setFlipX(dx < 0);
     }
     const distanceMoved = Math.hypot(dx, dy);
@@ -2644,12 +3438,62 @@
     runBlend = running ? Math.min(1, runBlend + dt * 14) : Math.max(0, runBlend - dt * 14);
     updateJump(dt);
     updateCarriedDummy(dt);
-    updateCarriedPot(dt);
+    updateCarriedProp(dt);
     if (characterAction) updateCharacterAction(dt);
+  }
+
+  // Lay out names after animation and network interpolation. Keep each name
+  // close to its owner, moving it below their feet if another face is above.
+  function placePlayerLabels() {
+    const dummy = practiceDummy;
+    const bodies = [];
+    const names = [];
+    if (playerSprite.visible) bodies.push(playerSprite.getBounds());
+    if (dummy?.sprite.visible) {
+      if (!carriedDummy && !dummyFlight) {
+        const depth = depthAtGroundY(dummy.y);
+        if (dummy.sprite.depth !== depth) dummy.sprite.setDepth(depth);
+      }
+      const box = dummy.sprite.getBounds();
+      bodies.push(box);
+      if (dummy.label.visible) names.push({ label: dummy.label, box, gap: dummy.stars.visible ? 15 : 4 });
+    }
+    if (lanSession) {
+      for (const { image, label } of lanSession.renderedPlayers()) {
+        if (!image.visible) continue;
+        const box = image.getBounds();
+        bodies.push(box);
+        if (label.visible) names.push({ label, box, gap: 4 });
+      }
+    }
+    for (const { label, box, gap } of names) {
+      const w = label.displayWidth, h = label.displayHeight;
+      const x = box.centerX;
+      const above = Math.min(box.top - gap, label === dummy?.label ? Infinity : label.y);
+      const below = box.bottom + h + 4;
+      const clear = (cx, y) => !bodies.some(b => cx + w / 2 > b.left - 2 && cx - w / 2 < b.right + 2
+        && y > b.top - 2 && y - h < b.bottom + 2);
+      let cx = x, y = above;
+      if (!clear(cx, y)) {
+        if (clear(x, below)) y = below;
+        else if (clear(box.right + 4 + w / 2, box.centerY + h / 2)) {
+          cx = box.right + 4 + w / 2;
+          y = box.centerY + h / 2;
+        } else if (clear(box.left - 4 - w / 2, box.centerY + h / 2)) {
+          cx = box.left - 4 - w / 2;
+          y = box.centerY + h / 2;
+        } else {
+          while (!clear(x, y)) y -= h + 4;
+        }
+      }
+      label.setPosition(cx, y);
+      bodies.push(label.getBounds());
+    }
   }
 
   function updateFrame(now, delta) {
     if (document.hidden) return;
+    lanSession?.advancePeers(delta);
     if (skipNextDelta) {
       skipNextDelta = false;
     } else if (!tapasyaPicker.open) {
@@ -2661,15 +3505,30 @@
         updatePottyTraps(elapsed / steps);
       }
     }
-    const depth = depthAtGroundY(player.y);
+    const depth = lanToss ? 10003 : depthAtGroundY(player.y) + (lanCombat?.heldBy ? -.1 : 0);
     if (player.depth !== depth) player.setDepth(depth);
     const step = Math.floor(runTime * (characterArt.runFps || characterArt.walkFps));
+    if (lanHit && !lanHit.slip && !lanCombat.heldBy && !lanToss && !playerSlip && !activeWorkout) {
+      const t = lanHit.age / lanHit.duration;
+      if (lanHit.kind === "hit") {
+        playerSprite.y = -jumpHeight;
+        RoomscapeExplorer.recoil.apply(playerSprite, t, lanHit.dx, characterSize.height, running || characterAction);
+      } else {
+        const swing = Math.sin(Math.PI * t);
+        playerSprite.setAngle((lanHit.dx || 0) * swing * 15);
+        playerSprite.y = -jumpHeight - 3 * swing;
+      }
+    }
     renderCharacter(step, now);
+    if (reboundAge < throwFlight.rebound) playerSprite.y = -throwFlight.bounce(reboundAge, characterSize.height);
     if (syncLanPlayers) {
       const action = characterAction?.key;
-      syncLanPlayers(now, delta, { x: player.x, y: player.y, jump: lanToss ? Math.max(0, -playerSprite.y) : jumpHeight, flip: Boolean(playerSprite.flipX),
+      // Keep network poses on the carrier's reported path while rendering between snapshots locally.
+      const position = lanSession.playerPose(lanCombat?.heldBy) || player;
+      syncLanPlayers(now, { fighter: fighter.id, x: position.x, y: position.y, jump: lanToss ? Math.max(0, -playerSprite.y) : jumpHeight, flip: Boolean(playerSprite.flipX),
         running, action, phase: action ? characterAction.elapsed / RoomscapeExplorer.actions[action].duration : 0,
         carrying: Boolean(heldTarget()) });
+      drawLanProps(now);
     }
     if (knifePocketSprite) {
       // Mirror the offset and sheath with the character, using the same step as the run atlas.
@@ -2692,6 +3551,7 @@
         || (smellsPlayer ? `walk:${characterArt.nosePinchFrame}` : target.idleFrame);
       if (target.sprite.frame.name !== frame) target.sprite.setFrame(frame);
     }
+    placePlayerLabels();
     showStink(playerStinkSprite, player, now, playerStink);
     showStink(dummyStinkSprite, !carriedDummy && !dummyFlight && target, now, target?.stink);
     if (shieldSprite && shieldTime > 0) {
@@ -2706,35 +3566,73 @@
     updateThrowGuide(now);
   }
   function setStick(event) {
-    const rect = stick.getBoundingClientRect(), max = (rect.width - knob.offsetWidth) / 2;
+    // Pointer events may arrive several times per frame. Only measure
+    // the control on contact or after a viewport change.
+    if (!stickBounds) {
+      const rect = stick.getBoundingClientRect();
+      const scale = rect.width / stick.offsetWidth;
+      stickBounds = { rect, scale, max: (rect.width - knob.offsetWidth * scale) / 2 };
+    }
+    const { rect, scale, max } = stickBounds;
     let dx = event.clientX - (rect.left + rect.width / 2), dy = event.clientY - (rect.top + rect.height / 2), distance = Math.hypot(dx, dy);
     if (distance > max) { dx *= max / distance; dy *= max / distance; }
-    knob.style.transform = `translate(${dx}px,${dy}px)`; input.x = dx / max; input.y = dy / max;
+    knob.style.transform = `translate(${dx / scale}px,${dy / scale}px)`; input.x = dx / max; input.y = dy / max;
+    trackStruggle();
+  }
+  function resetStick() {
+    const id = input.pointerId;
+    input.pointerId = null;
+    input.x = input.y = 0;
+    knob.style.transform = "translate(0,0)";
+    if (id !== null && stick.hasPointerCapture(id)) stick.releasePointerCapture(id);
   }
   stick.addEventListener("pointerdown", (e) => {
-    if (input.pointerId !== null || e.button !== 0) return;
-    input.pointerId = e.pointerId; input.destination = null;
-    stick.setPointerCapture(e.pointerId); setStick(e); e.preventDefault();
+    if (e.button !== 0) return;
+    // A new primary contact can recover from an interrupted gesture.
+    if (input.pointerId !== null && !e.isPrimary) return;
+    if (input.pointerId !== null) resetStick();
+    if (stick.isConnected) stick.setPointerCapture(e.pointerId);
+    stickBounds = null;
+    input.pointerId = e.pointerId;
+    input.destination = null;
+    setStick(e);
+    e.preventDefault();
   });
-  stick.addEventListener("pointermove", (e) => { if (e.pointerId === input.pointerId) setStick(e); });
-  function releaseStick(e) { if (e.pointerId !== input.pointerId) return; input.pointerId = null; input.x = input.y = 0; knob.style.transform = "translate(0,0)"; }
-  stick.addEventListener("pointerup", releaseStick);
-  stick.addEventListener("pointercancel", releaseStick);
-  stick.addEventListener("lostpointercapture", releaseStick);
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== input.pointerId) return;
+    if (e.buttons === 0) resetStick();
+    else setStick(e);
+  }, true);
+  function releaseStick(e) {
+    if (e.pointerId === input.pointerId) resetStick();
+  }
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    window.addEventListener(type, releaseStick, true);
+  }
+  // Safari can drop the final pointer event. Touch targets stay attached to
+  // the original control even when the finger slides outside its bounds.
+  function checkStickTouches(event) {
+    if (input.pointerId === null) return;
+    for (const touch of event.touches) {
+      if (stick.contains(touch.target)) return;
+    }
+    resetStick();
+  }
+  for (const type of ["touchstart", "touchend", "touchcancel"]) {
+    window.addEventListener(type, checkStickTouches, { capture: true, passive: true });
+  }
 
   function clearMovementInput() {
     finishThrowDrag();
     input.keys.clear();
     input.destination = null;
-    if (input.pointerId !== null) {
-      const pointerId = input.pointerId;
-      releaseStick({ pointerId });
-      if (stick.hasPointerCapture(pointerId)) stick.releasePointerCapture(pointerId);
-    }
+    resetStick();
   }
 
+  window.addEventListener("pagehide", clearMovementInput);
   window.addEventListener("blur", clearMovementInput);
   document.addEventListener("visibilitychange", () => {
+    pacer.reset();
     if (document.hidden) clearMovementInput();
     else {
       skipNextDelta = true;
@@ -2744,12 +3642,48 @@
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) skipNextDelta = true;
   });
-  zoomButton.addEventListener("click", () => {
+  bindActionButton(zoomButton, () => {
     RoomscapeAudio.play("click", .41, 1 - zoomStep * .09);
     zoomStep = (zoomStep + 1) % zoomFactors.length;
-    zoomButton.textContent = `${zoomFactors[zoomStep]}×`;
+    updateZoomLabel();
+    try { localStorage.setItem("roomscape-zoom", zoomFactors[zoomStep]); } catch {}
     if (camera) camera.setZoom((game.scale.height / mapData.viewport.worldHeight) * settings.camera.zoom * zoomFactors[zoomStep]);
   });
+
+  function soloSceneIsIdle(now) {
+    if (!player || lanSession || now < interactiveUntil) return false;
+    if (input.keys.size || input.pointerId !== null || input.destination || throwDrag
+      || running || runBlend > 0 || jumpElapsed !== null || jumpCrossing || springDash
+      || characterAction || activeWorkout || activeMeal || playerSlip || scuffle || dummyFlight
+      || knifeFlight || playerStink > 0 || practiceDummy?.reaction || practiceDummy?.slip || practiceDummy?.stink > 0) return false;
+    return !propFlights.length && !fartClouds.some(cloud => cloud.age < FART_CLOUD_DURATION)
+      && !smokePuffs.some(puff => puff.burst)
+      && !pottyTraps.some(trap => trap.drop < 1 || (trap.spread > 0 && trap.spread < 1));
+  }
+
+  class RoomscapeGame extends Phaser.Game {
+    step(now, delta) {
+      if (this.pendingDestroy) return super.step(now, delta);
+      if (document.hidden) return;
+      const idle = soloSceneIsIdle(now);
+      const refresh = pacer.refresh;
+      const elapsed = pacer.next(now, idle ? SOLO_IDLE_FPS : qualityProfiles[activeQuality].fps);
+      if (refresh !== pacer.refresh) updateGraphicsStatus();
+      if (elapsed === null) return;
+
+      const start = performance.now();
+      super.step(now, elapsed || delta);
+      // Keep movement on real elapsed time. Reduce pixels only after
+      // sustained missed deadlines, never for a loading spike or idle frames.
+      if (idle) pacer.resetLoad();
+      else if (qualityPreference === "auto" && activeQuality !== "low" && player
+        && pacer.overloaded(elapsed, performance.now() - start)) {
+        activeQuality = "low";
+        updateGraphicsStatus();
+        applyQualityResolution();
+      }
+    }
+  }
 
   async function start() {
     [mapData, settings, catalog] = await Promise.all([json("maps/room-01/map.json"), json("game-settings.json"), json("assets/asset-manifest.json")]);
@@ -2761,15 +3695,15 @@
     const canvasHost = document.createElement("div"); canvasHost.id = "game-container"; canvasHost.style.cssText = "position:absolute;inset:0;width:100%;height:100%;";
     svg.style.display = "none"; svg.parentElement.insertBefore(canvasHost, svg);
     const renderScale = resolutionScaleFor(activeQuality);
-    game = new Phaser.Game({
+    game = new RoomscapeGame({
       type: Phaser.AUTO,
       parent: canvasHost,
       width: Math.round(innerWidth * renderScale),
       height: Math.round(innerHeight * renderScale),
-      backgroundColor: "#343640",
+      backgroundColor: "#212331",
       fps: { smoothStep: false },
       scale: { mode: Phaser.Scale.NONE, width: Math.round(innerWidth * renderScale), height: Math.round(innerHeight * renderScale) },
-      render: { antialias: true, antialiasGL: true, pixelArt: false, roundPixels: false, powerPreference: "high-performance" },
+      render: { antialias: true, antialiasGL: !matchMedia("(pointer: coarse)").matches, pixelArt: false, roundPixels: false },
       scene: sceneConfig()
     });
   }

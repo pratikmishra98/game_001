@@ -1,16 +1,16 @@
 const RoomscapeHouse = (() => {
   const { ink, block, line, disc, drawCanvas } = RoomscapePropArt;
-  const shade = "#302b3940";
-  const wood = "#b78056";
-  const oak = "#e2b381";
-  const walnut = "#735347";
-  const cream = "#f5e7ca";
-  const linen = "#d9ccb4";
-  const teal = "#5d9189";
-  const rust = "#b9685c";
-  const brass = "#f2c580";
-  const porcelain = "#dce8e5";
-  const metal = "#95aaa8";
+  const shade = "#241c2b55";
+  const wood = "#b97646";
+  const oak = "#d29a69";
+  const walnut = "#69443c";
+  const cream = "#f2ddbe";
+  const linen = "#bfa994";
+  const teal = "#337772";
+  const rust = "#ce6251";
+  const brass = "#eeb55b";
+  const porcelain = "#c1cfd1";
+  const metal = "#819ea6";
 
   function bed(ctx, twin = false) {
     const width = twin ? 72 : 102;
@@ -23,12 +23,12 @@ const RoomscapeHouse = (() => {
     block(ctx, 8, 16, width - 18, 113, 7, cream);
     const pillowWidth = twin ? 40 : 35;
     for (const x of twin ? [15] : [12, 51]) {
-      block(ctx, x, 22, pillowWidth, 24, 7, "#fff3d9");
+      block(ctx, x, 22, pillowWidth, 24, 7, "#e9dbc4");
       line(ctx, x + 6, 27, x + pillowWidth - 6, 27, "#e5d0b1");
     }
     block(ctx, 8, 47, width - 18, 83, 6, color);
-    block(ctx, 8, 47, width - 18, 12, 3, twin ? "#99b6a1" : "#e6a58b");
-    for (const x of [16, width - 18]) line(ctx, x, 65, x, 124, twin ? "#45736e" : "#93574f");
+    block(ctx, 8, 47, width - 18, 12, 3, twin ? "#8dc6ab" : "#eaa07a");
+    for (const x of [16, width - 18]) line(ctx, x, 65, x, 124, twin ? "#295856" : "#9b403d");
     line(ctx, 13, 115, width - 15, 115, "#e4c592", 2);
     line(ctx, 12, 120, width - 14, 120, "#e4c592", 1);
     block(ctx, 4, 130, width - 10, 10, 3, wood);
@@ -36,13 +36,13 @@ const RoomscapeHouse = (() => {
 
   function plant(ctx) {
     disc(ctx, 18, 33, 14, 8, shade, null);
-    block(ctx, 7, 23, 18, 15, 5, "#aa7160");
+    block(ctx, 7, 23, 18, 15, 5, "#b6674a");
     disc(ctx, 16, 24, 10, 5, "#5b5344");
     for (const [x, y, rx, ry, color] of [
-      [10, 16, 8, 6, "#5a8266"], [21, 15, 8, 7, "#568572"],
-      [15, 11, 6, 8, "#85a777"], [24, 9, 5, 6, "#6e956e"], [8, 8, 5, 5, "#779f70"]
+      [10, 16, 8, 6, "#35735b"], [21, 15, 8, 7, "#3a7958"],
+      [15, 11, 6, 8, "#78ae63"], [24, 9, 5, 6, "#519461"], [8, 8, 5, 5, "#61a868"]
     ]) disc(ctx, x, y, rx, ry, color);
-    line(ctx, 16, 23, 16, 12, "#425e50");
+    line(ctx, 16, 23, 16, 12, "#2e574a");
     line(ctx, 8, 27, 24, 27, "#d99b79", 2);
   }
 
@@ -91,16 +91,16 @@ const RoomscapeHouse = (() => {
   function sofa(ctx, chair = false) {
     const width = chair ? 61 : 168;
     block(ctx, 3, 7, width - 4, 58, 11, shade, null);
-    block(ctx, 2, 3, width - 6, 58, 11, "#365c56");
+    block(ctx, 2, 3, width - 6, 58, 11, "#24494a");
     block(ctx, 8, 3, width - 18, 21, 7, teal);
-    line(ctx, 13, 8, width - 15, 8, "#99c0a5", 2);
+    line(ctx, 13, 8, width - 15, 8, "#89bbaa", 2);
     const cushions = chair ? 1 : 3;
     const cushionWidth = (width - 25) / cushions;
     for (let i = 0; i < cushions; i++) {
-      block(ctx, 11 + i * cushionWidth, 24, cushionWidth - 1, 27, 6, "#74a298");
+      block(ctx, 11 + i * cushionWidth, 24, cushionWidth - 1, 27, 6, "#498981");
     }
-    for (const x of [2, width - 16]) block(ctx, x, 14, 12, 40, 5, "#588279");
-    block(ctx, 10, 51, width - 22, 8, 3, "#456c62");
+    for (const x of [2, width - 16]) block(ctx, x, 14, 12, 40, 5, "#34786e");
+    block(ctx, 10, 51, width - 22, 8, 3, "#2b5b59");
     block(ctx, 16, 11, 17, 16, 4, brass);
     line(ctx, 20, 14, 29, 14, cream);
     if (!chair) {
@@ -109,10 +109,10 @@ const RoomscapeHouse = (() => {
     }
   }
 
-  function rug(ctx, color = "#9b615d") {
+  function rug(ctx, color = "#954d46") {
     block(ctx, 4, 2, 112, 70, 6, color, null);
-    block(ctx, 9, 7, 102, 60, 4, "#ffffff20", null);
-    for (const y of [8, 13, 61, 66]) line(ctx, 10, y, 110, y, "#e8bc95", 1.3);
+    block(ctx, 9, 7, 102, 60, 4, "#ffffff14", null);
+    for (const y of [8, 13, 61, 66]) line(ctx, 10, y, 110, y, "#d6a170", 1.3);
     for (let y = 9; y <= 65; y += 4) {
       line(ctx, 1, y, 4, y, linen);
       line(ctx, 116, y, 119, y, linen);
@@ -124,7 +124,7 @@ const RoomscapeHouse = (() => {
       ctx.lineTo(x, 49);
       ctx.lineTo(x - 10, 37);
       ctx.closePath();
-      ctx.strokeStyle = "#e8bc956e";
+      ctx.strokeStyle = "#d6a1706e";
       ctx.lineWidth = 1.4;
       ctx.stroke();
     }
@@ -141,11 +141,34 @@ const RoomscapeHouse = (() => {
     disc(ctx, 58, 17, 4.7, 3.6, rust);
   }
 
+  function diningTable(ctx) {
+    block(ctx, 5, 10, 133, 51, 12, shade, null);
+    block(ctx, 2, 7, 136, 53, 12, walnut);
+    block(ctx, 2, 3, 136, 50, 12, oak);
+    line(ctx, 16, 8, 124, 8, cream, 1.5);
+    for (const [x, y] of [[32, 17], [106, 17], [32, 39], [106, 39]]) {
+      block(ctx, x - 11, y - 7, 22, 14, 3, "#a96e64", null);
+      disc(ctx, x, y, 6, 5, cream);
+      disc(ctx, x, y, 3.4, 2.8, linen, null);
+    }
+    disc(ctx, 70, 29, 10, 7, teal);
+    disc(ctx, 68, 27, 2.2, 2.2, brass, null);
+    disc(ctx, 74, 29, 2.4, 2.4, rust, null);
+  }
+
+  function diningChair(ctx) {
+    block(ctx, 3, 4, 28, 29, 6, shade, null);
+    block(ctx, 3, 4, 26, 25, 7, walnut);
+    block(ctx, 7, 10, 18, 16, 5, teal);
+    block(ctx, 3, 3, 26, 7, 3, oak);
+    line(ctx, 8, 5, 24, 5, cream);
+  }
+
   function television(ctx) {
     drawers(ctx, 2, 9, 150, 31, 3);
-    block(ctx, 37, 2, 77, 26, 3, "#28343f");
-    block(ctx, 41, 5, 69, 19, 2, "#435a67", null);
-    line(ctx, 45, 18, 66, 7, "#69838b", 2);
+    block(ctx, 37, 2, 77, 26, 3, "#1c2431");
+    block(ctx, 41, 5, 69, 19, 2, "#33495d", null);
+    line(ctx, 45, 18, 66, 7, "#66859c", 2);
     disc(ctx, 109, 23, 1.4, 1.1, "#afd09b", null);
     block(ctx, 20, 14, 9, 9, 2, rust);
     block(ctx, 125, 14, 13, 4, 1, "#354751");
@@ -233,8 +256,10 @@ const RoomscapeHouse = (() => {
     ["sofa", "Sofa", 168, 67, sofa, [.02, .06, .97, .91]],
     ["armchair", "Armchair", 61, 67, ctx => sofa(ctx, true), [.04, .06, .91, .91]],
     ["rug", "Woven rug", 120, 74, rug],
-    ["blue-rug", "Blue woven rug", 120, 74, ctx => rug(ctx, "#597c81")],
+    ["blue-rug", "Blue woven rug", 120, 74, ctx => rug(ctx, "#416876")],
     ["coffee-table", "Coffee table", 88, 45, coffeeTable, [.05, .10, .93, .88]],
+    ["dining-table", "Dining table", 141, 62, diningTable, [.03, .07, .97, .92]],
+    ["dining-chair", "Dining chair", 32, 34, diningChair, [.09, .10, .91, .86]],
     ["television", "TV and media cabinet", 156, 45, television, [.02, .19, .98, .89]],
     ["bookcase", "Bookcase", 96, 40, bookcase, [.03, .05, .95, .88]],
     ["supply-shelf", "Supply cabinet", 94, 49, supplyShelf, [.03, .10, .95, .92]],

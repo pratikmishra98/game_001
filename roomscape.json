@@ -1,0 +1,9 @@
+{
+  "name": "Roomscape",
+  "short_name": "Roomscape",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#191922",
+  "theme_color": "#343640"
+}

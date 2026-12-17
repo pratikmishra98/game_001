@@ -1,19 +1,19 @@
 const RoomscapeKitchen = (() => {
   const { ink, block, line, disc, drawCanvas } = RoomscapePropArt;
-  const shadow = "#2a25323c";
-  const cabinet = "#67897e";
-  const cabinetSide = "#4a6961";
-  const enamel = "#f3e3c6";
-  const metal = "#a9bfbd";
-  const metalShade = "#698489";
-  const brass = "#f0c176";
+  const shadow = "#221e3052";
+  const cabinet = "#3b736a";
+  const cabinetSide = "#2b524e";
+  const enamel = "#ebd9bd";
+  const metal = "#9db6bb";
+  const metalShade = "#577786";
+  const brass = "#edb559";
 
   function fridge(ctx) {
     block(ctx, 5, 8, 60, 74, 8, shadow, null);
-    block(ctx, 3, 5, 59, 74, 8, "#98605b");
-    block(ctx, 3, 3, 59, 69, 8, "#d58876");
-    block(ctx, 7, 8, 50, 18, 5, "#ecaf95", null);
-    line(ctx, 5, 28, 60, 28, "#805452", 2.5);
+    block(ctx, 3, 5, 59, 74, 8, "#923f43");
+    block(ctx, 3, 3, 59, 69, 8, "#c85e4d");
+    block(ctx, 7, 8, 50, 18, 5, "#e7906a", null);
+    line(ctx, 5, 28, 60, 28, "#873e3a", 2.5);
     block(ctx, 12, 16, 5, 8, 2, enamel);
     block(ctx, 12, 35, 5, 21, 2, enamel);
     block(ctx, 35, 40, 14, 11, 1.5, "#fae3af");
@@ -28,7 +28,7 @@ const RoomscapeKitchen = (() => {
     block(ctx, 11, 33, 43, 34, 2, "#d3e9dc", null);
     line(ctx, 12, 50, 54, 50, "#91aeb1", 2.3);
     block(ctx, 12, 58, 42, 8, 2, "#a9c6bf", null);
-    block(ctx, 51, 29, 12, 45, 3, "#bf7769");
+    block(ctx, 51, 29, 12, 45, 3, "#c45a4b");
     line(ctx, 57, 35, 57, 65, "#f5b69a", 2.8);
   }
 
@@ -60,7 +60,7 @@ const RoomscapeKitchen = (() => {
   function sink(ctx) {
     block(ctx, 3, 7, 96, 58, 5, shadow, null);
     block(ctx, 1, 4, 97, 58, 5, cabinetSide);
-    block(ctx, 2, 7, 95, 37, 4, "#ece2cc");
+    block(ctx, 2, 7, 95, 37, 4, "#d0c7b6");
     line(ctx, 8, 40, 91, 40, "#bfad95");
     block(ctx, 15, 12, 39, 25, 6, metalShade);
     block(ctx, 20, 15, 29, 17, 5, metal, null);
@@ -80,9 +80,9 @@ const RoomscapeKitchen = (() => {
   function prepIsland(ctx) {
     block(ctx, 7, 9, 118, 51, 8, shadow, null);
     block(ctx, 5, 8, 116, 48, 7, cabinetSide);
-    block(ctx, 2, 3, 121, 41, 7, "#d8a46d");
-    block(ctx, 6, 7, 113, 30, 5, "#eac08e", null);
-    line(ctx, 9, 11, 114, 11, "#f3d8ab");
+    block(ctx, 2, 3, 121, 41, 7, "#ab6945");
+    block(ctx, 6, 7, 113, 30, 5, "#d69c60", null);
+    line(ctx, 9, 11, 114, 11, "#dcc2a1");
     line(ctx, 10, 39, 115, 39, "#ae7f58");
     for (const x of [12, 50, 88]) {
       block(ctx, x, 46, 26, 7, 2, cabinet, null);
@@ -94,9 +94,9 @@ const RoomscapeKitchen = (() => {
 
   function runner(ctx) {
     block(ctx, 1, 2, 56, 19, 5, "#a5635e", "#884f51");
-    block(ctx, 4, 5, 50, 13, 3, "#bf8478", null);
-    line(ctx, 8, 8, 50, 8, "#edba9b", 1);
-    line(ctx, 8, 15, 50, 15, "#edba9b", 1);
+    block(ctx, 4, 5, 50, 13, 3, "#a06e66", null);
+    line(ctx, 8, 8, 50, 8, "#c39b86", 1);
+    line(ctx, 8, 15, 50, 15, "#c39b86", 1);
   }
 
   const fixtures = [

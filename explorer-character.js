@@ -1,5 +1,5 @@
 /* Original 2D character art. Only the pose changes between the atlas frames. */
-const RoomscapeExplorer = (() => {
+function createExplorer(style) {
   const ink = "#34262a";
   const width = 96;
   const height = 128;
@@ -234,13 +234,13 @@ const RoomscapeExplorer = (() => {
       x: shoulder.x - 3 + swing,
       y: shoulder.y + 21 - Math.abs(swing) * 0.26
     };
-    limb(ctx, shoulder, elbow, hand, near ? "#f8ba46" : "#c98d33", near ? 9 + 5 * strength : 7 + 4 * strength);
+    limb(ctx, shoulder, elbow, hand, near ? (style.coat || "#f8ba46") : (style.shade || "#c98d33"), near ? 9 + 5 * strength : 7 + 4 * strength);
     ellipse(ctx, hand.x, hand.y + 3, near ? 4.8 : 3.7, near ? 5.3 : 4.4, near ? "#edb086" : "#d59471", 1.7);
     if (near) ellipse(ctx, hand.x + 2.7, hand.y + 1.5, 2.1, 3, "#f5c29a");
   }
 
   function drawGestureArm(ctx, shoulder, { elbow, hand, angle, fist, stretch, knife }, near = true, strength = 0) {
-    limb(ctx, shoulder, elbow, hand, near ? "#f8ba46" : "#c98d33", near ? 9 + 5 * strength : 7 + 4 * strength, true);
+    limb(ctx, shoulder, elbow, hand, near ? (style.coat || "#f8ba46") : (style.shade || "#c98d33"), near ? 9 + 5 * strength : 7 + 4 * strength, true);
     ctx.save();
     ctx.translate(hand.x, hand.y);
     ctx.rotate(angle);
@@ -312,7 +312,7 @@ const RoomscapeExplorer = (() => {
       ctx.translate(0, -height - 2);
       const slant = (face.eyes === "glare" || face.eyes === "sly") ? (far ? -.48 : .48) : (far ? -.23 : .28);
       ctx.rotate(slant * effort);
-      stroke(ctx, art.gymBrow, "#62402f", 2);
+      stroke(ctx, art.gymBrow, (style.hair || "#62402f"), 2);
       ctx.restore();
     }
 
@@ -355,6 +355,51 @@ const RoomscapeExplorer = (() => {
     }
   }
 
+  function drawCostume(ctx) {
+    const shape = (path, color, weight = 2) => paint(ctx, new Path2D(path), color, weight);
+    if (style.id === "egg") {
+      shape("M19 24 Q14 17 30 13 Q31 5 45 7 Q58 0 69 10 Q84 10 82 19 Q91 30 76 31 Q70 31 66 25 Q60 21 55 28 Q49 36 41 28 Q37 24 33 28 Q24 34 19 24Z", "#fff8df");
+      shape("M35 19 Q35 5 50 5 Q64 5 65 18 Q53 24 35 19Z", "#ffb523", 1.6);
+      ellipse(ctx, 45, 11, 4, 2.3, "#fff3a0");
+    } else if (style.id === "frog") {
+      shape("M20 37 Q16 10 47 10 Q76 7 81 26 L77 33 Q63 23 43 31 L31 44 Q20 46 20 37Z", "#61cf88");
+      for (const x of [34,68]) {
+        ellipse(ctx,x,15,10,10,"#76df90",2.3);
+        ellipse(ctx,x,15,7,7,"#fffae5",1.3);
+        ellipse(ctx,x+2,15,3,4,ink);
+      }
+      shape("M43 20 Q50 27 57 20", null);
+      ellipse(ctx,29,29,3,2,"#2e9369");
+      ellipse(ctx,74,25,3,1.6,"#ff9e91");
+    } else if (style.id === "cat") {
+      shape("M17 33 L17 6 Q18 2 36 14 Q49 9 64 13 L79 5 Q84 3 81 31 Q58 22 37 34 L29 44 Q16 44 17 33Z", "#9a74de");
+      shape("M22 19 L21 11 L31 17Z M69 16 L78 10 L77 20Z","#ffa4b7",1.2);
+      for (const x of [41,64]) ellipse(ctx,x,20,2.1,3.1,ink);
+      shape("M47 22 Q50 25 53 21 Q56 24 59 21",null,1.4);
+      shape("M49 18 L55 18 L52 21Z","#ff9eb2",1);
+    } else if (style.id === "devil") {
+      shape("M24 27 Q11 23 19 3 Q21 16 36 16Z M65 15 Q78 12 79 3 Q88 23 75 25Z","#ff555b");
+      shape("M25 24 Q45 4 76 23 L76 28 Q45 16 24 30Z","#ff6a68",1.6);
+      shape("M47 19 L53 12 L52 18 L58 17 L49 26 L50 20Z","#ffda67",1);
+    }
+  }
+
+  function preview(canvas, portrait = false, phase = 0) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.save();
+    const size = canvas.height / (portrait ? 62 : 128);
+    ctx.translate(canvas.width / 2, 0);
+    ctx.scale(-size, size);
+    ctx.translate(-50, 0);
+    const pose = idlePose();
+    pose.headTilt = -.04 + .045 * Math.sin(phase);
+    pose.bounce = 1.4 * Math.sin(phase);
+    pose.nearArm = -6 + 3 * Math.cos(phase);
+    drawPose(ctx, pose, null, 0);
+    ctx.restore();
+  }
+
   function drawHead(ctx, angry = false, tilt = 0, expression, effort = 0, gaze = 0) {
     ctx.save();
     if (tilt) {
@@ -367,11 +412,12 @@ const RoomscapeExplorer = (() => {
     skin.addColorStop(1, "#f0b486");
     paint(ctx, art.face, skin, 2.5);
     paint(ctx, art.cheekShade, "#e9aa84");
-    paint(ctx, art.hair, "#62402f", 2.5);
-    paint(ctx, art.hairLight, "#9b6039");
-    stroke(ctx, art.hairStrand, "#b87843", 1.7);
+    paint(ctx, art.hair, (style.hair || "#62402f"), 2.5);
+    paint(ctx, art.hairLight, (style.shine || "#9b6039"));
+    stroke(ctx, art.hairStrand, (style.streak || "#b87843"), 1.7);
     ellipse(ctx, 38, 45, 5.1, 5.4, "#f4c098", 1.9);
     stroke(ctx, art.earFold, "#ca8266", 1.5);
+    drawCostume(ctx);
     if (expression) {
       drawExpression(ctx, expressions[expression], effort, gaze);
       ctx.restore();
@@ -394,7 +440,17 @@ const RoomscapeExplorer = (() => {
     ellipse(ctx, 54, 47.9, 0.52, 0.5, "#ad6d52");
     ellipse(ctx, 75.2, 45.9, 1.9, 1.2, "#eba383");
     stroke(ctx, art.nose, "#b9775c", 1.15);
-    stroke(ctx, angry ? art.angryMouth : art.mouth, "#805141", angry ? 2.2 : 1.55);
+    if (style.id === "frog") {
+      paint(ctx, new Path2D("M66 51 Q61 47 58 52 Q55 55 51 51 Q54 59 66 54 Q75 58 79 50 Q75 54 72 51 Q69 48 66 51Z"), ink);
+    } else if (style.id === "egg") {
+      paint(ctx, new Path2D("M60 50 Q66 52 72 49 Q67 59 60 50Z"), "#fff9ec", 1.4);
+    } else {
+      stroke(ctx, angry || style.id === "devil" ? art.angryMouth : art.mouth, "#805141", angry ? 2.2 : 1.55);
+    }
+    if (style.id === "cat") {
+      stroke(ctx, new Path2D("M55 48 L44 46 M55 50 L44 52 M76 47 L83 44 M76 49 L84 50"), ink, 1.2);
+      ellipse(ctx, 68, 47, 2, 1.2, ink);
+    }
     ctx.restore();
   }
 
@@ -409,6 +465,90 @@ const RoomscapeExplorer = (() => {
       slapArm: carrying ? nearCarryArm : undefined,
       farReach: carrying ? farCarryArm : undefined
     };
+  }
+
+  // Keep the hips between the carrier's palms while the limbs pedal.
+  const struggleCount = 10;
+  function drawStruggle(ctx, phase, fullness, strength) {
+    const pose = idlePose(false, false);
+    const swing = Math.sin(phase * tau), reach = Math.cos(phase * tau);
+    function kick(hip, side) {
+      const tuck = .5 + .5 * side * swing;
+      const x = hip + side * reach * 11 + tuck * 7;
+      const y = 118 - 16 * tuck;
+      return { ...standingFoot(x, y), angle: -.65 * tuck + .16 * side * reach,
+        knee: { x: hip + 3 + tuck * 15 + side * reach * 5, y: 99 - tuck * 11 } };
+    }
+    pose.nearFoot = kick(41, 1);
+    pose.farFoot = kick(54, -1);
+    pose.lean = .065 * swing;
+    pose.headTilt = -.13 * reach;
+    pose.slapArm = workoutArm(49 + 5 * reach, 70 - 7 * swing, 60 + 5 * reach, 64 - 16 * swing, -.5 - swing);
+    pose.slapArm.overFace = true;
+    pose.farReach = workoutArm(72, 57 + 10 * swing, 79 - 4 * reach, 49 + 16 * swing, -.8 + swing);
+    drawPose(ctx, pose, swing > .7 ? "press" : "jump", .8, fullness, strength);
+  }
+
+  function struggleFrame(art, elapsed) {
+    if (!art.struggleFrames || elapsed < 140) return art.liftedDummyFrame;
+    return art.struggleFrames[Math.floor((elapsed - 140) / 45) % struggleCount];
+  }
+
+  function struggleAngle(elapsed) {
+    const phase = Math.max(0, elapsed - 140) / (45 * struggleCount) * tau;
+    return 88 + 5 * Math.sin(phase) + 1.5 * Math.sin(2 * phase);
+  }
+
+  // Spin around the torso. The feet reach the floor at the original
+  // gameplay deadline, followed by two diminishing visual rebounds.
+  const throwFlight = {
+    duration: .43,
+    rebound: .29,
+    draw(sprite, height, x, y, startLift, angle, t) {
+      const turn = t * t * (3 - 2 * t);
+      const end = Math.sign(angle) * 360;
+      const arc = 4 * t * (1 - t);
+      sprite.setPosition(x, y - startLift * (1 - t) - height * ((1 - sprite.originY) * t + .83 * arc))
+        .setAngle(angle + (end - angle) * turn);
+    },
+    bounce(age, height) {
+      if (age < 0 || age >= this.rebound) return 0;
+      const first = age < .19;
+      const t = first ? age / .19 : (age - .19) / (this.rebound - .19);
+      return height * (first ? .21 : .052) * 4 * t * (1 - t);
+    }
+  };
+
+  // Recoil is a visual layer. Moving players keep their stride and attacks
+  // keep their contact frames. Only a stationary character needs a new pose.
+  const recoil = {
+    duration: .30,
+    frameCount: 10,
+    frame(art, t) {
+      return art.recoilFrames?.[Math.min(this.frameCount - 1, Math.floor(t * this.frameCount))] ?? art.idleFrame;
+    },
+    apply(sprite, t, direction, height, moving) {
+      const spring = Math.sin(t * tau * 1.5) * (1 - t) ** 1.6;
+      const force = moving ? .5 : 1;
+      sprite.setAngle(direction * 21 * spring * force);
+      sprite.y -= height * .095 * Math.abs(spring) * force;
+    }
+  };
+
+  function drawRecoil(ctx, t, fullness, strength) {
+    const pose = idlePose(false, false);
+    const flinch = Math.sin(Math.PI * Math.min(1, t / .63));
+    const settle = Math.sin(Math.PI * Math.max(0, (t - .45) / .55));
+    pose.bounce = 5 * settle - 2 * flinch;
+    pose.headTilt = -.18 * flinch + .10 * settle;
+    pose.nearFoot = { ...standingFoot(39 + 13 * flinch, 120 - 15 * flinch),
+      lift: flinch, angle: -.48 * flinch };
+    pose.farFoot = standingFoot(55 - 6 * flinch, 112);
+    pose.slapArm = workoutArm(37 - 8 * flinch, 73 - 10 * flinch,
+      37 - 14 * flinch, 84 - 34 * flinch, 1.5 - 3.2 * flinch);
+    pose.farReach = workoutArm(60 + 13 * flinch, 72 - 10 * flinch,
+      60 + 20 * flinch, 84 - 36 * flinch, 1.5 - 2.7 * flinch);
+    drawPose(ctx, pose, t < .36 ? "press" : t < .8 ? "jump" : null, .6, fullness, strength);
   }
 
   function bellyPat(fullness, lift = 0) {
@@ -711,9 +851,9 @@ const RoomscapeExplorer = (() => {
 
   function drawJacket(ctx, fullness, strength) {
     if (!fullness && !strength) {
-      paint(ctx, art.jacket, "#ffc951", 2.5);
-      paint(ctx, art.jacketShade, "#e39b32");
-      paint(ctx, art.pocket, "#ffd76b");
+      paint(ctx, art.jacket, (style.coat || "#ffc951"), 2.5);
+      paint(ctx, art.jacketShade, (style.shade || "#e39b32"));
+      paint(ctx, art.pocket, (style.trim || "#ffd76b"));
       stroke(ctx, art.zipper, "#9a5f36", 1.65);
     } else {
       const front = 67 + fullness * 20;
@@ -725,19 +865,19 @@ const RoomscapeExplorer = (() => {
       const jacket = new Path2D(`M45 53 Q57 51 ${shoulder} 57 C${chest} 61 ${front + strength * 3} 67 ${front} 77
         Q${front + 1} ${hem - 4} ${front - 10} ${hem}
         Q55 ${hem + 6} 34 85 L${back} 65 Q${back} 57 45 53Z`);
-      paint(ctx, jacket, "#ffc951", 2.5);
+      paint(ctx, jacket, (style.coat || "#ffc951"), 2.5);
       const shade = new Path2D(`M34 72 Q39 ${hem - 8} 49 ${hem - 6}
         Q${front - 4} ${hem - 4} ${front} 78 Q${front + 1} ${hem - 4} ${front - 10} ${hem}
         Q55 ${hem + 6} 34 85Z`);
-      paint(ctx, shade, "#e39b32");
+      paint(ctx, shade, (style.shade || "#e39b32"));
       if (strength > 0) {
         stroke(ctx, new Path2D(`M39 61 Q47 ${64 + 3 * strength} 53 63 M60 63 Q65 ${64 + 3 * strength} ${65 + 5 * strength} 61`),
           "#efae42", 1.55);
       }
-      ellipse(ctx, 54 + 7 * fullness, 73 + 2 * fullness, 8 + 5 * fullness, 4, "#ffda75");
+      ellipse(ctx, 54 + 7 * fullness, 73 + 2 * fullness, 8 + 5 * fullness, 4, (style.trim || "#ffda75"));
       ctx.save();
       ctx.translate(fullness * 3, fullness * 3);
-      paint(ctx, art.pocket, "#ffd76b");
+      paint(ctx, art.pocket, (style.trim || "#ffd76b"));
       ctx.restore();
       stroke(ctx, new Path2D(`M57 61 Q${zip + 3} 71 ${zip} ${hem - 1}`), "#9a5f36", 1.65);
     }
@@ -770,7 +910,7 @@ const RoomscapeExplorer = (() => {
     if (!slapArm) drawArm(ctx, nearShoulder, nearArm - 3 * strength, true, strength);
     else if (!slapArm.overFace) drawGestureArm(ctx, nearShoulder, slapArm, true, strength);
     paint(ctx, art.neck, "#e5a481", 1.9);
-    paint(ctx, art.hood, "#ffd363", 2.2);
+    paint(ctx, art.hood, (style.trim || "#ffd363"), 2.2);
     paint(ctx, art.collar, "#568d81");
     drawHead(ctx, angry, headTilt, expression, effort, gaze);
     if (slapArm?.overFace) drawGestureArm(ctx, nearShoulder, slapArm, true, strength);
@@ -860,11 +1000,11 @@ const RoomscapeExplorer = (() => {
       ...standingFoot(14, 122), angle: .18, facingLeft: true, shoeScale: .8, knee: { x: 23, y: 98 }
     }, true);
 
-    limb(ctx, { x: 59, y: 61 }, { x: 79 - 14 * effort, y: 78 - 26 * effort }, rightHand, "#c98d33", 8 + 5 * strength, true);
-    paint(ctx, art.benchHoodie, "#ffc951", 2.5);
-    paint(ctx, art.benchHoodieShade, "#e39b32");
+    limb(ctx, { x: 59, y: 61 }, { x: 79 - 14 * effort, y: 78 - 26 * effort }, rightHand, (style.shade || "#c98d33"), 8 + 5 * strength, true);
+    paint(ctx, art.benchHoodie, (style.coat || "#ffc951"), 2.5);
+    paint(ctx, art.benchHoodieShade, (style.shade || "#e39b32"));
     stroke(ctx, art.benchZipper, "#9a5f36", 1.45);
-    limb(ctx, { x: 36, y: 63 }, { x: 18 + 11 * effort, y: 76 - 27 * effort }, leftHand, "#f8ba46", 9 + 5 * strength, true);
+    limb(ctx, { x: 36, y: 63 }, { x: 18 + 11 * effort, y: 76 - 27 * effort }, leftHand, (style.coat || "#f8ba46"), 9 + 5 * strength, true);
 
     ctx.save();
     ctx.translate(48, 49);
@@ -920,13 +1060,13 @@ const RoomscapeExplorer = (() => {
     for (const side of [-1, 1]) {
       const swing = side * Math.cos(phase * tau);
       const hand = { x: 48 + side * (22 + 2 * swing), y: 73 + 12 * swing };
-      limb(ctx, { x: 48 + side * (15 + 4 * strength), y: 61 }, { x: 48 + side * 24, y: 74 + 5 * swing }, hand, "#f8ba46", 8 + 4 * strength, true);
+      limb(ctx, { x: 48 + side * (15 + 4 * strength), y: 61 }, { x: 48 + side * 24, y: 74 + 5 * swing }, hand, (style.coat || "#f8ba46"), 8 + 4 * strength, true);
       ellipse(ctx, hand.x, hand.y + 1.5, 4, 4.3, "#edb086", 1.55);
     }
-    paint(ctx, art.rearJacket, "#ffc951", 2.5);
-    paint(ctx, art.rearJacketShade, "#e39b32");
-    paint(ctx, art.rearHood, "#ffd363", 2.3);
-    stroke(ctx, art.rearHoodSeam, "#d89135", 1.5);
+    paint(ctx, art.rearJacket, (style.coat || "#ffc951"), 2.5);
+    paint(ctx, art.rearJacketShade, (style.shade || "#e39b32"));
+    paint(ctx, art.rearHood, (style.trim || "#ffd363"), 2.3);
+    stroke(ctx, art.rearHoodSeam, (style.shade || "#d89135"), 1.5);
     ellipse(ctx, 48, 53, 12, 8, "#e5a481", 1.6);
     // A brief look over the shoulder reveals the panting face during the run.
     const glance = Math.max(0, Math.min(1, (elapsed - .85) / .28, (2.4 - elapsed) / .28));
@@ -941,9 +1081,10 @@ const RoomscapeExplorer = (() => {
     ctx.scale(1 - .36 * glance, 1);
     ctx.translate(-48, -55);
     for (const x of [24, 72]) ellipse(ctx, x, 46, 4.8, 6, "#f4c098", 1.7);
-    paint(ctx, art.rearHair, "#62402f", 2.5);
-    paint(ctx, art.rearHairLight, "#9b6039");
-    stroke(ctx, art.rearHairStrand, "#b87843", 1.6);
+    paint(ctx, art.rearHair, (style.hair || "#62402f"), 2.5);
+    paint(ctx, art.rearHairLight, (style.shine || "#9b6039"));
+    stroke(ctx, art.rearHairStrand, (style.streak || "#b87843"), 1.6);
+    drawCostume(ctx);
   }
 
   function drawSitUp(ctx, effort, fullness, strength) {
@@ -973,9 +1114,9 @@ const RoomscapeExplorer = (() => {
     ctx.scale(.62, .62);
     ctx.translate(-47, -85);
     drawJacket(ctx, fullness, strength);
-    paint(ctx, art.hood, "#ffd363", 2.2);
-    limb(ctx, { x: 59, y: 62 }, { x: 65, y: 74 }, { x: 48, y: 65 }, "#c98d33", 7 + 4 * strength, true);
-    limb(ctx, { x: 39, y: 62 }, { x: 40, y: 75 }, { x: 55, y: 65 }, "#f8ba46", 8 + 4 * strength, true);
+    paint(ctx, art.hood, (style.trim || "#ffd363"), 2.2);
+    limb(ctx, { x: 59, y: 62 }, { x: 65, y: 74 }, { x: 48, y: 65 }, (style.shade || "#c98d33"), 7 + 4 * strength, true);
+    limb(ctx, { x: 39, y: 62 }, { x: 40, y: 75 }, { x: 55, y: 65 }, (style.coat || "#f8ba46"), 8 + 4 * strength, true);
     ellipse(ctx, 55, 65, 4, 3.5, "#f4bd94", 1.5);
     drawHead(ctx, false, .09 + .26 * effort, "situps", effort);
     ctx.restore();
@@ -1007,7 +1148,7 @@ const RoomscapeExplorer = (() => {
       x: (shoulder.x + wrist.x) / 2 - dy / distance * bend,
       y: (shoulder.y + wrist.y) / 2 + dx / distance * bend
     };
-    limb(ctx, shoulder, elbow, wrist, near ? "#f8ba46" : "#c98d33", (near ? 6.5 : 5.5) + 3 * strength, true);
+    limb(ctx, shoulder, elbow, wrist, near ? (style.coat || "#f8ba46") : (style.shade || "#c98d33"), (near ? 6.5 : 5.5) + 3 * strength, true);
     ellipse(ctx, wrist.x + 2.8, wrist.y + 1, 5.7, 2.4, near ? "#f4bd94" : "#e5a481", 1.3);
   }
 
@@ -1042,9 +1183,9 @@ const RoomscapeExplorer = (() => {
     ctx.rotate(Math.PI / 2);
     ctx.scale(.47, .96);
     ctx.translate(-47, -85);
-    paint(ctx, art.benchHoodie, "#ffc951", 2.5);
-    paint(ctx, art.benchHoodieShade, "#e39b32");
-    paint(ctx, art.hood, "#ffd363", 2);
+    paint(ctx, art.benchHoodie, (style.coat || "#ffc951"), 2.5);
+    paint(ctx, art.benchHoodieShade, (style.shade || "#e39b32"));
+    paint(ctx, art.hood, (style.trim || "#ffd363"), 2);
     ctx.restore();
 
     ctx.translate(68, -1);
@@ -1226,7 +1367,7 @@ const RoomscapeExplorer = (() => {
     const cellWidth = frameWidth + 2 * padding;
     const cellHeight = frameHeight + 2 * padding;
     const gagFrameCount = 6;
-    const frameCount = 4 + 2 * runFrameCount + slipFrameCount + gagFrameCount;
+    const frameCount = 4 + 2 * runFrameCount + slipFrameCount + gagFrameCount + struggleCount + recoil.frameCount;
     canvas.width = cellWidth * columns;
     canvas.height = cellHeight * Math.ceil(frameCount / columns);
     const ctx = canvas.getContext("2d");
@@ -1271,8 +1412,47 @@ const RoomscapeExplorer = (() => {
       addFrame(() => drawSlipPose(ctx, (index + .5) / slipFrameCount, fullness, strength)));
     const gagFrames = Array.from({ length: gagFrameCount }, (_, index) =>
       addFrame(() => gagPose(ctx, index / gagFrameCount, fullness, strength)));
-    return { canvas, frames, idleFrame, runFrames, runFps, carryIdleFrame, carryRunFrames, liftedDummyFrame, nosePinchFrame, slipFrames, gagFrames };
+    const struggleFrames = Array.from({ length: struggleCount }, (_, index) =>
+      addFrame(() => drawStruggle(ctx, index / struggleCount, fullness, strength)));
+    const recoilFrames = Array.from({ length: recoil.frameCount }, (_, index) =>
+      addFrame(() => drawRecoil(ctx, (index + .5) / recoil.frameCount, fullness, strength)));
+    return { canvas, frames, recoilFrames, struggleFrames, idleFrame, runFrames, runFps, carryIdleFrame, carryRunFrames, liftedDummyFrame, nosePinchFrame, slipFrames, gagFrames };
   }
 
-  return { createAtlas, createActionRenderer, createPuffTexture, createFartCloudTexture, actions, slipImpact };
+  return { preview, createAtlas, recoil, throwFlight, struggleFrame, struggleAngle, createActionRenderer, createPuffTexture, createFartCloudTexture, actions, slipImpact };
+}
+
+const RoomscapeCast = (() => {
+  const lineup = [
+    { id: "egg", name: "Egg Benedict", color: "#ffbf42", coat: "#ffbf36", shade: "#cc7028", trim: "#ffdf76", hair: "#582c30", shine: "#a14931", streak: "#d5793e" },
+    { id: "devil", name: "Lil' Menace", color: "#ff665a", coat: "#ff5658", shade: "#a73646", trim: "#ff9181", hair: "#33233e", shine: "#594270", streak: "#866196" },
+    { id: "max", name: "Max Damage", color: "#66bbff" },
+    { id: "frog", name: "The Frogfather", color: "#68dfaa", coat: "#5cd7ab", shade: "#26877f", trim: "#b3f3bc", hair: "#21424a", shine: "#316764", streak: "#589080" },
+    { id: "cat", name: "Chairman Meow", color: "#c79afa", coat: "#bb8ef6", shade: "#7146ab", trim: "#edbdff", hair: "#753a64", shine: "#bf5585", streak: "#ef88ac" }
+  ];
+  const savedKey = "roomscape-character";
+  function find(id) { return lineup.find(person => person.id === id) || lineup[0]; }
+  function selected() {
+    try { return find(localStorage.getItem(savedKey)); } catch { return lineup[0]; }
+  }
+  function select(id) {
+    try { localStorage.setItem(savedKey, find(id).id); } catch { /* The play link also carries the selection. */ }
+  }
+  const artists = new Map();
+  function artist(id) {
+    const style = find(id);
+    if (!artists.has(style.id)) artists.set(style.id, createExplorer(style));
+    return artists.get(style.id);
+  }
+  function texture(scene, id) {
+    const key = "fighter-" + find(id).id;
+    if (!scene.textures.exists(key)) {
+      const atlas = artist(id).createAtlas();
+      const texture = scene.textures.addCanvas(key, atlas.canvas);
+      atlas.frames.forEach((frame, i) => texture.add("walk:" + i, 0, frame.x, frame.y, frame.width, frame.height));
+    }
+    return key;
+  }
+  return { lineup, find, selected, select, artist, texture };
 })();
+const RoomscapeExplorer = RoomscapeCast.artist("max");

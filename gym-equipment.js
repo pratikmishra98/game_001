@@ -1,12 +1,12 @@
 const RoomscapeGym = (() => {
   const { ink, block, line, disc, drawCanvas } = RoomscapePropArt;
-  const steel = "#596d78";
-  const silver = "#a8bbc3";
-  const frame = "#35444e";
-  const pad = "#286157";
-  const seam = "#71a99a";
-  const brass = "#f2b461";
-  const shadow = "#151c25aa";
+  const steel = "#50697a";
+  const silver = "#abc6cf";
+  const frame = "#2c3949";
+  const pad = "#21655c";
+  const seam = "#74b9a3";
+  const brass = "#e7ad54";
+  const shadow = "#12162496";
 
   function dumbbell(ctx, x, y, length, weight, stripe) {
     line(ctx, x + 3, y + 2, x + length - 3, y + 2, ink, 6);

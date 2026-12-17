@@ -1,6 +1,10 @@
 (() => {
   const lan = RoomscapeLan;
   const byId = id => document.getElementById(id);
+  const fighter = byId("fighter");
+  for (const person of RoomscapeCast.lineup) fighter.add(new Option(person.name, person.id));
+  fighter.value = RoomscapeCast.selected().id;
+  fighter.addEventListener("change", () => RoomscapeCast.select(fighter.value));
   const entry = byId("entry");
   const room = byId("room");
   const name = byId("player-name");
@@ -11,6 +15,8 @@
   const enter = byId("enter");
   const leave = byId("leave");
   const invite = byId("invite-link");
+  const inviteQr = byId("invite-qr");
+  const inviteQrImage = byId("invite-qr-image");
   let inviteBase = location.href;
   let current, working = false, navigating = false, rosterKey = "";
 
@@ -30,7 +36,7 @@
 
   function openHouse() {
     navigating = true;
-    location.replace("index.html?lan");
+    location.replace("play.html?lan&fighter=" + fighter.value);
   }
 
   function appendButton(row, label, id, action, player) {
@@ -40,6 +46,20 @@
     button.setAttribute("aria-label", `${label} ${player}`);
     button.addEventListener("click", () => run(action, { id }));
     row.append(button);
+  }
+
+  function renderInviteQr(url, host) {
+    const { hostname, href } = url;
+    const localOnly = hostname === "localhost" || hostname.endsWith(".localhost")
+      || hostname === "[::1]" || hostname.startsWith("127.");
+    inviteQr.hidden = !host || localOnly || typeof globalThis.qrcode !== "function";
+    if (inviteQr.hidden || inviteQrImage.dataset.url === href) return;
+
+    const qr = globalThis.qrcode(0, "M");
+    qr.addData(href);
+    qr.make();
+    inviteQrImage.src = qr.createDataURL(6, 24);
+    inviteQrImage.dataset.url = href;
   }
 
   function render(state) {
@@ -54,6 +74,7 @@
     const url = new URL(inviteBase);
     url.search = new URLSearchParams({ code: state.code });
     if (invite.value !== url.href) invite.value = url.href;
+    renderInviteQr(url, you.host);
     start.hidden = !you.host || started;
     enter.hidden = !you.approved || !started;
     leave.textContent = you.host ? "Close room" : "Leave room";
@@ -68,8 +89,13 @@
       rosterKey = nextKey;
       roster.replaceChildren(...members.map(player => {
         const row = document.createElement("li");
-        const dot = document.createElement("span");
+        const dot = document.createElement("canvas");
         dot.className = "player-dot";
+        dot.width = dot.height = 112;
+        const person = RoomscapeCast.find(player.fighter);
+        dot.title = person.name;
+        dot.setAttribute("aria-label", person.name);
+        RoomscapeCast.artist(person.id).preview(dot, true);
         dot.style.setProperty("--player-color", `#${lan.colors[player.slot].toString(16)}`);
         const playerName = document.createElement("strong");
         playerName.className = "player-name";
@@ -128,7 +154,7 @@
       event.preventDefault();
       if (!name.reportValidity()) return;
       sessionStorage.setItem("roomscape.lan.name", name.value.trim());
-      run(action, { name: name.value, code: code.value, approval: byId("approval").checked });
+      run(action, { fighter: fighter.value, name: name.value, code: code.value, approval: byId("approval").checked });
     });
   }
   start.addEventListener("click", () => run("start", {}));
@@ -153,7 +179,7 @@
     if (current && !navigating) render(current);
   }).catch(error => { if (!lan.hasSession()) message(error.message); });
   function refresh() {
-    if (lan.hasSession()) run("state", {});
+    if (lan.hasSession()) run("state", { fighter: fighter.value });
   }
   refresh();
   setInterval(refresh, 700);

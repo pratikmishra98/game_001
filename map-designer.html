@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#f4f4ef" />
   <title>Map Designer · Roomscape</title>
   <link rel="stylesheet" href="map-designer.css?v=minimap-zoom-presets-20261002" />
-  <script src="room-walls.js" defer></script>
+  <script src="room-walls.js?v=apartment-dusk" defer></script>
   <script src="room-prop-art.js" defer></script>
   <script src="gym-equipment.js?v=kitchen" defer></script>
-  <script src="kitchen-equipment.js?v=supply-room" defer></script>
-  <script src="house-furniture.js?v=carryable-plants" defer></script>
+  <script src="kitchen-equipment.js?v=apartment-dusk" defer></script>
+  <script src="house-furniture.js?v=apartment-dusk" defer></script>
   <script src="supply-gear.js" defer></script>
-  <script src="map-designer.js?v=wall-width" defer></script>
+  <script src="map-designer.js?v=compact-room-signs" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -56,11 +56,12 @@
                 <pattern id="floor-parking" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#50505c"/><path d="M12 0V48M36 0V48" stroke="#f2e5d5" stroke-width="2" opacity=".6"/></pattern>
                 <pattern id="floor-brick" width="44" height="22" patternUnits="userSpaceOnUse"><rect width="44" height="22" fill="#a7444b"/><path d="M0 0H44M0 11H44M0 22H44M11 0V11M33 0V11M0 11V22M22 11V22M44 11V22" stroke="#692f3b" stroke-width="1.5" opacity=".8"/></pattern>
                 <pattern id="floor-dirt" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#98715e"/><path d="M4 8l3-2m11 17 3-2m4-13 2 1" stroke="#bd9277" stroke-width="1.4" opacity=".45"/></pattern>
-                <pattern id="floor-tile" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#dce2e8"/><path d="M0 0H32V32H0Z" fill="none" stroke="#8191a3" stroke-width=".7" opacity=".43"/></pattern>
-                <pattern id="floor-wood" width="28" height="48" patternUnits="userSpaceOnUse"><rect width="28" height="48" fill="#d7a15f"/><path d="M0 0V48M14 0V48M27 0V48M2 13H12M16 35H26" stroke="#a96e3e" stroke-width="1.1" opacity=".53"/></pattern>
-                <pattern id="floor-blue" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#78a9ba"/><path d="M0 0H32V32H0Z" fill="none" stroke="#557d90" stroke-width="1" opacity=".45"/></pattern>
-                <pattern id="floor-gym" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#546570"/><path d="M48 0H0V48" fill="none" stroke="#293942"/><path d="M6 9h1M15 20h1M33 14h1M9 34h1M37 38h1M23 5h1" stroke="#9fb5ba" opacity=".4"/></pattern>
-                <pattern id="floor-kitchen" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#ede5cf"/><path d="M24 0H48V24H24ZM0 24H24V48H0Z" fill="#d1dccc"/><path d="M48 0H0V48M24 0V48M0 24H48" fill="none" stroke="#9ca48e" opacity=".5"/></pattern>
+                <pattern id="floor-hall" width="36" height="36" patternUnits="userSpaceOnUse"><rect width="36" height="36" fill="#ac9683"/><path d="M36 0H0V36" fill="none" stroke="#6e6060" opacity=".65"/><path d="M5 8h2m13 1h1M9 23h2m16 4h2M22 16h2" stroke="#6e6060" opacity=".4"/></pattern>
+                <pattern id="floor-tile" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#ada69e"/><path d="M0 0H32V32H0Z" fill="none" stroke="#6c6d70" stroke-width=".9" opacity=".6"/></pattern>
+                <pattern id="floor-wood" width="144" height="72" patternUnits="userSpaceOnUse"><rect width="144" height="72" fill="#a7816c"/><path d="M0 24h144v24H0Z" fill="#ca9d7b" opacity=".25"/><path d="M0 0H144M0 24H144M0 48H144M36 0V24M72 24V48M108 48V72" stroke="#62494d" stroke-width="1.1" opacity=".53"/></pattern>
+                <pattern id="floor-blue" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#788e99"/><path d="M0 0H32V32H0Z" fill="none" stroke="#4c6573" stroke-width="1" opacity=".45"/></pattern>
+                <pattern id="floor-gym" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#4e5664"/><path d="M48 0H0V48" fill="none" stroke="#303544"/><path d="M6 9h1M15 20h1M33 14h1M9 34h1M37 38h1M23 5h1" stroke="#84929e" opacity=".4"/></pattern>
+                <pattern id="floor-kitchen" width="68" height="68" patternUnits="userSpaceOnUse"><rect width="68" height="68" fill="#84988e"/><path d="M34 0H68V34H34ZM0 34H34V68H0Z" fill="#a8b2a1" opacity=".6"/><path d="M68 0H0V68M34 0V68M0 34H68" fill="none" stroke="#546b65" opacity=".5"/></pattern>
                 <pattern id="floor-supply" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="#b5c3b8"/><path d="M48 0H0V48M24 0V48M0 24H48" fill="none" stroke="#748980" opacity=".5"/></pattern>
                 <pattern id="designer-grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#eff1e9" stroke-width=".8" opacity=".58"/></pattern>
               </defs>

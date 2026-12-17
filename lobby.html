@@ -2,22 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="roomscape.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Roomscape">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Roomscape · LAN Lobby</title>
-  <link rel="stylesheet" href="lobby.css">
+  <link rel="stylesheet" href="lobby.css?v=cast-1">
+  <script src="vendor/qrcode-generator-2.0.4.js" defer></script>
+  <script src="explorer-character.js?v=cast-1" defer></script>
   <script src="lan-client.js" defer></script>
-  <script src="lobby.js" defer></script>
+  <script src="lobby.js?v=cast-1" defer></script>
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="lobby.html"><span class="brand-mark" aria-hidden="true">⌂</span> Roomscape</a>
-    <a class="solo-link" href="index.html">Solo practice <span aria-hidden="true">↗</span></a>
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">⌂</span> Roomscape</a>
+    <a class="solo-link" href="play.html">Solo practice <span aria-hidden="true">↗</span></a>
   </header>
   <main class="workspace">
     <div class="intro">
       <h1>LAN lobby</h1>
       <p>Connect to the same Wi-Fi or hotspot, then create a room or join a friend.</p>
     </div>
+    <label class="fighter-picker">Character <select id="fighter"></select></label>
     <p id="notice" class="notice" role="status" hidden></p>
     <div class="entry" id="entry">
       <div class="identity">
@@ -53,6 +61,10 @@
         <div class="copy-row">
           <input id="invite-link" type="url" readonly>
           <button id="copy-link" type="button">Copy</button>
+        </div>
+        <div class="invite-qr" id="invite-qr" hidden>
+          <img id="invite-qr-image" width="164" height="164" alt="Room invite QR code">
+          <p>Scan with your phone’s camera to open the room.</p>
         </div>
         <div class="room-actions">
           <button id="start" class="primary" type="button">Start game <span aria-hidden="true">→</span></button>

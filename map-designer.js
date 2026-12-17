@@ -50,7 +50,7 @@
   function renderWallLayer() {
     drawnWalls = RoomscapeWalls.joinedSegments(wallSegments(), state.map.style?.wallWidth);
     const fragment = document.createDocumentFragment();
-    for (const layer of RoomscapeWalls.layers) {
+    for (const layer of RoomscapeWalls.layersFor(state.map.style)) {
       const paths = new Map();
       for (const wall of drawnWalls) {
         const stroke = layer.color(wall), width = layer.width(wall);
@@ -73,6 +73,13 @@
       title.textContent = `Wall · ${Math.round(Math.hypot(x2 - x1, y2 - y1))} × ${Math.round(width)} units`;
       line.append(title);
       fragment.append(line);
+    }
+    for (const { type, x, y, width, height } of state.map.features || []) {
+      if (type !== "glazing") continue;
+      fragment.append(createSvg("rect", {
+        x: x + 1, y: y + 1, width: width - 2, height: height - 2,
+        rx: 2, fill: "#7c8b9e", stroke: "#3e3345", "stroke-width": 2, "pointer-events": "none"
+      }));
     }
     ui.walls.replaceChildren(fragment);
     renderWallSelection();
@@ -138,24 +145,35 @@
     });
     (state.map.labels || []).forEach((label) => drawSectionLabel(label));
     (state.map.landscape || []).forEach(drawCampusDecor);
-    (state.map.features || []).filter((feature) => feature.type === "swing-door").forEach(drawSwingDoor);
+    const features = state.map.features || [];
+    features.filter((feature) => feature.type === "swing-door").forEach(drawSwingDoor);
+    features.filter((feature) => feature.type === "threshold").forEach(({ x, y, width, height }) => {
+      ui.room.append(createSvg("rect", { x, y, width, height, fill: "#b99271", stroke: "#644a49", "stroke-width": 2 }));
+    });
     renderWallLayer();
   }
 
   function drawSectionLabel(label) {
     const text = String(label.text || "").trim();
     if (!text) return;
-    const width = Math.max(70, text.length * 6.7 + 18);
+    const height = 21;
     const group = createSvg("g", { transform: `translate(${label.x} ${label.y})`, "pointer-events": "none", class: "map-section-label" });
-    group.append(createSvg("path", { d: `M${width * .24} -14v12M${width * .76} -14v12`, fill: "none", stroke: "#4b3025", "stroke-width": 2.4, "stroke-linecap": "round" }));
-    [[width * .24, -14], [width * .76, -14]].forEach(([cx, cy]) => group.append(createSvg("circle", { cx, cy, r: 2.3, fill: "#e7bb7d", stroke: "#4b3025", "stroke-width": 1.2 })));
-    group.append(createSvg("rect", { x: 2, y: 3, width, height: 26, rx: 4, fill: "#38251f", opacity: ".35" }));
-    group.append(createSvg("rect", { x: 0, y: 0, width, height: 26, rx: 4, fill: "#a86e43", stroke: "#4b3025", "stroke-width": 2.5 }));
-    group.append(createSvg("rect", { x: 3, y: 3, width: width - 6, height: 20, rx: 2, fill: "none", stroke: "#d8a36a", "stroke-width": 1, opacity: ".9" }));
-    group.append(createSvg("path", { d: `M6 7H${width - 6}M6 20H${width - 6}`, fill: "none", stroke: "#6e452e", "stroke-width": 1, opacity: ".35" }));
-    const title = createSvg("title"); title.textContent = text; group.append(title);
-    const caption = createSvg("text", { x: width / 2, y: 13.5, "text-anchor": "middle", "dominant-baseline": "middle", fill: "#39271f", "font-size": 10.5, "font-family": "system-ui,sans-serif", "font-weight": 800, "letter-spacing": ".55" });
-    caption.textContent = text; group.append(caption); ui.room.append(group);
+    const title = createSvg("title");
+    title.textContent = text;
+    const caption = createSvg("text", {
+      y: height / 2, "text-anchor": "middle", "dominant-baseline": "middle",
+      fill: "#fff2db", "font-size": 11, "font-family": "system-ui,sans-serif", "font-weight": 700
+    });
+    caption.textContent = text;
+    group.append(title, caption);
+    ui.room.append(group);
+    const width = Math.max(50, Math.ceil(caption.getComputedTextLength()) + 16);
+    caption.setAttribute("x", width / 2);
+    caption.before(
+      createSvg("rect", { x: 1, y: 2, width, height, rx: 3, fill: "#211923", opacity: ".4" }),
+      createSvg("rect", { width, height, rx: 3, fill: "#65443b", stroke: "#452e2b", "stroke-width": 1.5 }),
+      createSvg("rect", { x: 2, y: 2, width: width - 4, height: height - 4, rx: 2, fill: "none", stroke: "#ad8667" })
+    );
   }
 
   function drawCampusDecor(item) {

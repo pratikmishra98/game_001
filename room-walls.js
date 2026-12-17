@@ -6,6 +6,17 @@ const RoomscapeWalls = (() => {
     { width: (wall) => Math.max(5, wall.width * 0.42), color: () => "#251b25" }
   ];
 
+  const plasterLayers = [
+    { width: outlineWidth, color: () => "#282430" },
+    { width: (wall) => wall.width, color: (wall) => wall.stroke || "#604e50" },
+    { width: (wall) => wall.width * .58, color: (wall) => wall.edgeStroke || "#ab8b76" },
+    { width: () => 1.5, color: () => "#c9ac8e" }
+  ];
+
+  function layersFor(style) {
+    return style?.wallFinish === "plaster" ? plasterLayers : layers;
+  }
+
   function joinedSegments(segments, defaultWidth = 26) {
     const walls = segments.map((wall) => {
       const dx = Number(wall.x2) - Number(wall.x1);
@@ -49,5 +60,5 @@ const RoomscapeWalls = (() => {
     });
   }
 
-  return { layers, outlineWidth, joinedSegments };
+  return { layersFor, outlineWidth, joinedSegments };
 })();
